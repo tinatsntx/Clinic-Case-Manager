@@ -3,6 +3,7 @@ import Foundation
 import SQLite3
 import SwiftData
 import SwiftUI
+import UIKit
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -86,6 +87,7 @@ final class EarlierStoreFinderTests: XCTestCase {
 
         let group = try XCTUnwrap(result.stores.first { $0.location == .appGroup })
         XCTAssertEqual(group.groupID, "group.synthetic.alpha")
+        XCTAssertEqual(group.historyAccess, .available)
         let counts = try XCTUnwrap(group.counts)
         XCTAssertGreaterThan(try XCTUnwrap(group.fileSize), 0)
         XCTAssertEqual(group.modifiedAt, before[""]?.modifiedAt)
@@ -95,6 +97,7 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(counts.models.first { $0.id == "CDLCaseLog" }?.count, 1)
         XCTAssertEqual(result.stores.first { $0.location == .setAside }?.counts?.doctorContacts, 0)
         let unreadable = try XCTUnwrap(result.stores.first { $0.location == .appContainer })
+        XCTAssertEqual(unreadable.historyAccess, .unavailable)
         XCTAssertNil(unreadable.counts)
         let failure = try XCTUnwrap(unreadable.failure)
         XCTAssertEqual(failure.category, .source)
@@ -115,6 +118,44 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(try readback.fetchCount(FetchDescriptor<CDLCaseLog>()), 0)
         XCTAssertEqual(try snapshotStoreMembers(at: earlier), before)
         withExtendedLifetime((source, setAside, current)) {}
+    }
+
+    @MainActor
+    func testStoreMissingAnEntityNeedsUpgradeForHistoryButCanRecoverContacts() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        try manager.createDirectory(at: documents, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let sourceURL = documents.resolvingSymlinksInPath().appendingPathComponent("earlier.store")
+        let liveURL = documents.appendingPathComponent("live.store")
+        let olderSchema = Schema(StoreRecoveryService.modelTypes.filter {
+            ObjectIdentifier($0) != ObjectIdentifier(OperationalAsset.self)
+        })
+        let source = try makeStore(at: sourceURL, schema: olderSchema)
+        source.mainContext.insert(DoctorContact(name: "Synthetic Upgrade", emailTo: "upgrade@example.test"))
+        try source.mainContext.save()
+        let before = try snapshotStoreMembers(at: sourceURL)
+        let live = try makeStore(at: liveURL, schema: StoreRecoveryService.schema)
+        let inspection = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [],
+                                                 liveStoreURL: liveURL, historySchema: live.schema)
+        let store = try XCTUnwrap(inspection.stores.first)
+        XCTAssertEqual(store.historyAccess, .needsUpgrade)
+        XCTAssertEqual(store.counts?.doctorContacts, 1)
+        XCTAssertNil(store.failure)
+        let reader = EarlierStoreFinder.historyReader(for: store, live: live, liveStoreURL: liveURL)
+        do {
+            _ = try await reader.read(.notes)
+            XCTFail("Opening the pristine store read-only should require migration")
+        } catch {
+            XCTAssertEqual((error as? EarlierStoreFinder.Failure)?.category, .open)
+        }
+        await reader.close()
+        let result = try EarlierStoreFinder.recoverContacts(from: store, into: live, liveStoreURL: liveURL) { true }
+        XCTAssertEqual(result.added, 1)
+        XCTAssertEqual(try ModelContext(live).fetch(FetchDescriptor<DoctorContact>()).map(\.emailTo), ["upgrade@example.test"])
+        XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), before)
+        withExtendedLifetime(source) {}
     }
 
     @MainActor
@@ -595,8 +636,94 @@ final class EarlierStoreFinderTests: XCTestCase {
     }
 
     @MainActor
-    func testBackgroundCancelsAnInFlightHistoryReadAndDeletesItsCopy() async throws {
+    func testLockedForegroundAndCancelledAuthenticationNeverReopenHistory() async throws {
         try await withHistoryVisit { earlier, _ in
+            earlier.insert(CaseNote(text: "Synthetic locked note"))
+        } check: { visit in
+            let original = try historyCopyNames()
+            var lock = AppLockState()
+            lock.transition(to: .active)
+            lock.completeAuthentication(succeeded: true)
+            let request = EarlierHistoryRequest(section: .notes)
+            await visit.update(.active, isUnlocked: lock.isUnlocked, request: request)?.value
+            XCTAssertEqual(visit.model.page?.rows.count, 1)
+            XCTAssertEqual(try historyCopyNames().subtracting(original).count, 1)
+            lock.transition(to: .background)
+            await visit.update(.background, isUnlocked: lock.isUnlocked)?.value
+            lock.transition(to: .active)
+            XCTAssertTrue(lock.takeAutomaticAttempt())
+            @MainActor func assertLocked() throws {
+                XCTAssertNil(visit.update(.active, isUnlocked: lock.isUnlocked, request: request) {
+                    XCTFail("A locked scene must not construct a reader")
+                    return visit.makeReader()
+                })
+                XCTAssertNil(visit.model.request)
+                XCTAssertNil(visit.model.page)
+                XCTAssertEqual(try historyCopyNames(), original)
+            }
+            try assertLocked()
+            lock.completeAuthentication(succeeded: false)
+            try assertLocked()
+            XCTAssertFalse(lock.takeAutomaticAttempt())
+        }
+    }
+
+    private actor DelayedHistoryReader: EarlierHistoryReading {
+        let started: XCTestExpectation
+        private var released = false
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        init(started: XCTestExpectation) { self.started = started }
+
+        func read(_ section: EarlierHistorySection, search: String, offset: Int) async -> EarlierHistoryPage {
+            if !released {
+                await withCheckedContinuation {
+                    continuation = $0
+                    started.fulfill()
+                }
+            }
+            return EarlierHistoryPage(unfinishedCount: 99)
+        }
+
+        func succeed() {
+            released = true
+            continuation?.resume()
+            continuation = nil
+        }
+
+        func close() {}
+    }
+
+    @MainActor
+    func testLateSuccessFromPriorVisitCannotReplaceCurrentPageForSameRequest() async throws {
+        try await withHistoryVisit { _, _ in } check: { visit in
+            let started = XCTestExpectation(description: "First visit is reading")
+            let delayed = DelayedHistoryReader(started: started)
+            let oldLoad = try XCTUnwrap(visit.model.updateVisit(EarlierHistoryRequest()) { delayed })
+            let waited = await XCTWaiter.fulfillment(of: [started], timeout: 10)
+            XCTAssertEqual(waited, .completed)
+            await visit.model.endVisit()?.value
+            await visit.update(.active)?.value
+            XCTAssertEqual(visit.model.page?.unfinishedCount, 0)
+            await delayed.succeed()
+            await oldLoad.value
+            XCTAssertEqual(visit.model.page?.unfinishedCount, 0)
+            XCTAssertNil(visit.model.errorMessage)
+        }
+    }
+
+    @MainActor
+    func testBackgroundCancelsAnInFlightHistoryReadAndDeletesItsCopy() async throws {
+        let identifier = UIBackgroundTaskIdentifier(rawValue: 12)
+        var expire: EarlierHistoryCleanupTime.Expiration?
+        var ended: [UIBackgroundTaskIdentifier] = []
+        let model = EarlierPhoneHistoryModel {
+            EarlierHistoryCleanupTime(begin: { handler in
+                expire = handler
+                return identifier
+            }, end: { ended.append($0) })
+        }
+        try await withHistoryVisit(model: model) { earlier, _ in
             earlier.insert(Patient(firstName: "Fictional", lastName: "Earlier"))
         } check: { visit in
             let source = visit.sourceURL
@@ -621,6 +748,10 @@ final class EarlierStoreFinderTests: XCTestCase {
             let closing = visit.update(.background)
             XCTAssertTrue(load.isCancelled)
             XCTAssertNil(visit.model.request)
+            XCTAssertTrue(ended.isEmpty)
+            let expiration = try XCTUnwrap(expire)
+            expiration()
+            XCTAssertEqual(ended, [identifier])
             resume.signal()
             await load.value
             await closing?.value
@@ -628,6 +759,52 @@ final class EarlierStoreFinderTests: XCTestCase {
             XCTAssertNil(visit.model.page)
             XCTAssertNil(visit.model.errorMessage)
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: copies.path), [])
+            XCTAssertEqual(ended, [identifier], "Finishing after expiration must not end the assertion twice")
+            await visit.update(.active)?.value
+            await visit.update(.inactive)?.value
+            XCTAssertEqual(ended, [identifier, identifier], "A normal close must end its own assertion")
+        }
+    }
+
+    @MainActor
+    func testForegroundSweepRetriesLeftoverDirectoryAndKeepsAnotherWindowsOpenCopy() async throws {
+        try await withHistoryVisit { earlier, _ in
+            earlier.insert(CaseNote(text: "Synthetic multiwindow note"))
+        } check: { visit in
+            let original = try historyCopyNames()
+            _ = try await visit.page(.notes)
+            let open = try historyCopyNames()
+            XCTAssertEqual(open.subtracting(original).count, 1)
+            let leftover = historyCopies.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: false)
+            try Data("synthetic".utf8).write(to: leftover.appendingPathComponent("synthetic.store"))
+            EarlierStoreFinder.sweepUnusedHistoryCopies()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+            XCTAssertEqual(try historyCopyNames(), open)
+            let page = try await visit.page(.notes)
+            XCTAssertEqual(page.rows.count, 1)
+        }
+    }
+
+    @MainActor
+    func testCancellationBetweenMainFileAndWALRemovesPartialCopy() async throws {
+        try await withBuild656AppGroupStore { visit, _ in
+            let manager = FileManager.default
+            let destination = visit.sourceURL.deletingLastPathComponent().appendingPathComponent("PartialCopies")
+            var cancelledBetweenMembers = false
+            XCTAssertThrowsError(try EarlierStoreFinder.protectedCopy(of: visit.sourceURL, excluding: visit.liveURL, in: destination) {
+                guard manager.fileExists(atPath: destination.path),
+                      let child = try manager.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil).first
+                else { return }
+                let copiedNames = try manager.contentsOfDirectory(atPath: child.path)
+                guard copiedNames == [visit.sourceURL.lastPathComponent] else { return }
+                cancelledBetweenMembers = true
+                throw CancellationError()
+            }) {
+                XCTAssertTrue($0 is CancellationError)
+            }
+            XCTAssertTrue(cancelledBetweenMembers)
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: destination.path), [])
         }
     }
 
@@ -687,9 +864,10 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(store.location, .appGroup)
         XCTAssertEqual(store.groupID, groupID)
         XCTAssertNil(store.failure)
+        XCTAssertEqual(store.historyAccess, .available)
         XCTAssertEqual(store.counts?.models.first { $0.id == "CaseNote" }?.count, 1)
         XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), before)
-        let visit = HistoryVisit(store: store, live: live, liveURL: liveURL, sourceURL: sourceURL)
+        let visit = HistoryVisit(store: store, live: live, liveURL: liveURL, sourceURL: sourceURL, model: .init())
         do {
             try await check(visit, note)
         } catch {
@@ -716,8 +894,12 @@ final class EarlierStoreFinderTests: XCTestCase {
                 XCTAssertEqual(page.rows.count, 1)
                 await reader.close()
                 let afterClose = try snapshotStoreMembers(at: copy.url)
-                XCTAssertNotNil(afterClose[""])
-                // Only the source must be immutable. SQLite may rewrite or remove temporary sidecars.
+                for suffix in ["", "-wal"] {
+                    let original = try XCTUnwrap(beforeOpen[suffix])
+                    let closed = try XCTUnwrap(afterClose[suffix])
+                    XCTAssertEqual(closed.bytes, original.bytes, "Read-only history changed the copied main file or WAL")
+                }
+                // SQLite may rebuild its temporary shared-memory index.
                 let changes = ["", "-wal", "-shm"].map { suffix in
                     let name = suffix.isEmpty ? "main" : suffix
                     let before = beforeOpen[suffix].map { "\($0.bytes.count) bytes" } ?? "absent"
@@ -742,17 +924,17 @@ final class EarlierStoreFinderTests: XCTestCase {
         let live: ModelContainer
         let liveURL: URL
         let sourceURL: URL
-        let model = EarlierPhoneHistoryModel()
+        let model: EarlierPhoneHistoryModel
 
         func makeReader() -> EarlierHistoryReader {
             EarlierStoreFinder.historyReader(for: store, live: live, liveStoreURL: liveURL)
         }
 
         func update(
-            _ phase: ScenePhase, showsEngineering: Bool = true, request: EarlierHistoryRequest = .init(),
+            _ phase: ScenePhase, isUnlocked: Bool = true, showsEngineering: Bool = true, request: EarlierHistoryRequest = .init(),
             makeReader: (@MainActor () -> EarlierHistoryReader)? = nil
         ) -> Task<Void, Never>? {
-            model.updateVisit(request.visible(in: phase, showsEngineering: showsEngineering)) {
+            model.updateVisit(request.visible(in: phase, isUnlocked: isUnlocked, showsEngineering: showsEngineering)) {
                 makeReader?() ?? self.makeReader()
             }
         }
@@ -766,6 +948,7 @@ final class EarlierStoreFinderTests: XCTestCase {
 
     @MainActor
     private func withHistoryVisit(
+        model: EarlierPhoneHistoryModel? = nil,
         seed: @MainActor (ModelContext, ModelContext) throws -> Void,
         check: @MainActor (HistoryVisit) async throws -> Void
     ) async throws {
@@ -786,7 +969,8 @@ final class EarlierStoreFinderTests: XCTestCase {
 
         let stores = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [], liveStoreURL: liveURL).stores
         XCTAssertEqual(stores.count, 1)
-        let visit = HistoryVisit(store: try XCTUnwrap(stores.first), live: live, liveURL: liveURL, sourceURL: sourceURL)
+        let visit = HistoryVisit(store: try XCTUnwrap(stores.first), live: live, liveURL: liveURL, sourceURL: sourceURL,
+                                 model: model ?? EarlierPhoneHistoryModel())
         let originalCopies = try historyCopyNames()
         do {
             try await check(visit)

@@ -1,13 +1,41 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct EarlierHistoryRequest: Equatable, Sendable {
     var section: EarlierHistorySection = .unfinished
     var search = ""
     var offset = 0
 
-    func visible(in phase: ScenePhase, showsEngineering: Bool) -> Self? {
-        phase == .active && showsEngineering ? self : nil
+    func visible(in phase: ScenePhase, isUnlocked: Bool, showsEngineering: Bool) -> Self? {
+        phase == .active && isUnlocked && showsEngineering ? self : nil
+    }
+}
+
+// Each retiring reader owns its own assertion, even if another visit starts before close finishes.
+@MainActor
+final class EarlierHistoryCleanupTime {
+    typealias Expiration = @MainActor @Sendable () -> Void
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private let end: @MainActor (UIBackgroundTaskIdentifier) -> Void
+
+    init(
+        begin: @MainActor (@escaping Expiration) -> UIBackgroundTaskIdentifier = { expire in
+            UIApplication.shared.beginBackgroundTask(withName: "Close earlier phone history") {
+                MainActor.assumeIsolated { expire() }
+            }
+        },
+        end: @escaping @MainActor (UIBackgroundTaskIdentifier) -> Void = { UIApplication.shared.endBackgroundTask($0) }
+    ) {
+        self.end = end
+        identifier = begin { [weak self] in self?.finish() }
+    }
+
+    func finish() {
+        guard identifier != .invalid else { return }
+        let finished = identifier
+        identifier = .invalid
+        end(finished)
     }
 }
 
@@ -16,15 +44,23 @@ final class EarlierPhoneHistoryModel: ObservableObject {
     @Published private(set) var page: EarlierHistoryPage?
     @Published private(set) var errorMessage: String?
     @Published private(set) var request: EarlierHistoryRequest?
-    private var reader: EarlierHistoryReader?
+    private let beginCleanup: @MainActor () -> EarlierHistoryCleanupTime
+    private var generation = UUID()
+    private var reader: (any EarlierHistoryReading)?
     private var loadTask: Task<Void, Never>?
+
+    init(beginCleanup: @escaping @MainActor () -> EarlierHistoryCleanupTime = { EarlierHistoryCleanupTime() }) {
+        self.beginCleanup = beginCleanup
+    }
 
     @discardableResult
     func updateVisit(
-        _ request: EarlierHistoryRequest?, makeReader: () -> EarlierHistoryReader
+        _ request: EarlierHistoryRequest?, makeReader: () -> any EarlierHistoryReading
     ) -> Task<Void, Never>? {
         guard let request else { return endVisit() }
         loadTask?.cancel()
+        let generation = UUID()
+        self.generation = generation
         self.request = request
         page = nil
         errorMessage = nil
@@ -32,14 +68,17 @@ final class EarlierPhoneHistoryModel: ObservableObject {
         self.reader = reader
         loadTask = Task {
             do {
+                try Task.checkCancellation()
                 if request.section == .lab && !request.search.isEmpty && request.offset == 0 {
                     try await Task.sleep(for: .milliseconds(200))
                 }
                 let result = try await reader.read(request.section, search: request.search, offset: request.offset)
-                guard !Task.isCancelled else { return }
+                guard self.generation == generation, !Task.isCancelled else { return }
                 page = result
+            } catch is CancellationError {
+                return
             } catch {
-                guard !Task.isCancelled else { return }
+                guard self.generation == generation, !Task.isCancelled else { return }
                 if let failure = error as? EarlierStoreFinder.Failure {
                     errorMessage = failure.message
                 } else {
@@ -52,6 +91,7 @@ final class EarlierPhoneHistoryModel: ObservableObject {
 
     @discardableResult
     func endVisit() -> Task<Void, Never>? {
+        generation = UUID()
         loadTask?.cancel()
         loadTask = nil
         page = nil
@@ -59,7 +99,11 @@ final class EarlierPhoneHistoryModel: ObservableObject {
         errorMessage = nil
         guard let reader else { return nil }
         self.reader = nil
-        return Task { await reader.close() }
+        let cleanup = beginCleanup()
+        return Task {
+            await reader.close()
+            cleanup.finish()
+        }
     }
 }
 
@@ -70,6 +114,7 @@ struct EarlierPhoneHistoryView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appIsUnlocked) private var isUnlocked
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @StateObject private var model = EarlierPhoneHistoryModel()
     @State private var request = EarlierHistoryRequest()
@@ -77,7 +122,9 @@ struct EarlierPhoneHistoryView: View {
     @State private var isVisible = false
 
     private var visibleRequest: EarlierHistoryRequest? {
-        isVisible ? request.visible(in: scenePhase, showsEngineering: syncSettings.staffVisibility.showsEngineering) : nil
+        isVisible ? request.visible(
+            in: scenePhase, isUnlocked: isUnlocked, showsEngineering: syncSettings.staffVisibility.showsEngineering
+        ) : nil
     }
 
     var body: some View {

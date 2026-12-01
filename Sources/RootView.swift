@@ -103,6 +103,7 @@ struct RootView: View {
                         .tag(RootTab.settings)
                 }
                 .tint(ClinicVAColor.primaryBlue)
+                .environment(\.appIsUnlocked, !lockIsActive)
                 .environmentObject(improvementConfiguration)
                 .allowsHitTesting(!lockIsActive)
                 .accessibilityHidden(lockIsActive)
@@ -137,6 +138,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
+                EarlierStoreFinder.sweepUnusedHistoryCopies()
                 scheduleStartupMaintenanceIfNeeded(delay: 2)
                 scheduleAutomaticBenchPauseRefresh(delay: 1.5)
                 startForegroundWebSyncLoop(reason: "scene_active", initialDelay: 8)

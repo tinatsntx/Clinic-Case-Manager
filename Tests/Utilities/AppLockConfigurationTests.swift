@@ -34,7 +34,7 @@ final class AppLockConfigurationTests: XCTestCase {
         var state = AppLockState()
         state.transition(to: .active)
         XCTAssertTrue(state.takeAutomaticAttempt())
-        state.didAuthenticate()
+        state.completeAuthentication(succeeded: true)
 
         state.transition(to: .inactive)
         XCTAssertTrue(state.showsPrivacyShield)
@@ -51,10 +51,10 @@ final class AppLockConfigurationTests: XCTestCase {
         var state = AppLockState()
         XCTAssertFalse(state.isUnlocked)
         state.transition(to: .active)
-        state.didAuthenticate()
+        state.completeAuthentication(succeeded: true)
 
         state.transition(to: .background)
-        state.didAuthenticate()
+        state.completeAuthentication(succeeded: true)
         XCTAssertFalse(state.isUnlocked)
         XCTAssertTrue(state.showsPrivacyShield)
         XCTAssertFalse(state.takeAutomaticAttempt())
@@ -69,7 +69,7 @@ final class AppLockConfigurationTests: XCTestCase {
         var state = AppLockState()
         state.transition(to: .active)
         XCTAssertTrue(state.takeAutomaticAttempt())
-        state.didAuthenticate()
+        state.completeAuthentication(succeeded: true)
 
         state.transition(to: .inactive)
         state.transition(to: .background)
@@ -80,7 +80,7 @@ final class AppLockConfigurationTests: XCTestCase {
         XCTAssertFalse(state.isUnlocked)
         XCTAssertTrue(state.canAuthenticate)
         XCTAssertFalse(state.takeAutomaticAttempt())
-        state.didAuthenticate()
+        state.completeAuthentication(succeeded: true)
         XCTAssertTrue(state.isUnlocked)
     }
 

@@ -2,6 +2,17 @@ import SwiftUI
 import LocalAuthentication
 import UIKit
 
+private struct AppIsUnlockedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var appIsUnlocked: Bool {
+        get { self[AppIsUnlockedKey.self] }
+        set { self[AppIsUnlockedKey.self] = newValue }
+    }
+}
+
 enum AppLockConfiguration {
     static let isRequired = true
     private static let legacyEnabledKey = "appLockEnabled"
@@ -41,8 +52,8 @@ struct AppLockState {
         return true
     }
 
-    mutating func didAuthenticate() {
-        guard phase != .background else { return }
+    mutating func completeAuthentication(succeeded: Bool) {
+        guard succeeded, phase != .background else { return }
         isUnlocked = true
     }
 }
@@ -257,8 +268,8 @@ struct AppLockWindow: UIViewRepresentable {
                 DispatchQueue.main.async {
                     guard let self, self.authenticationContext === context else { return }
                     self.authenticationContext = nil
+                    self.state.completeAuthentication(succeeded: success)
                     if success {
-                        self.state.didAuthenticate()
                         self.publishUnlockState()
                         self.updateOverlay()
                     } else if let laError = authError as? LAError,

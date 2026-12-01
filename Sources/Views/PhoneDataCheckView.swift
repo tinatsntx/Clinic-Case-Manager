@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 struct PhoneDataCheckView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appIsUnlocked) private var isUnlocked
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
 
     @State private var isScanning = true
@@ -17,6 +19,10 @@ struct PhoneDataCheckView: View {
 
     private var liveStoreURL: URL {
         modelContext.container.configurations.first?.url ?? StoreRecoveryService.defaultStoreURL
+    }
+
+    private var activeScanRequest: Int? {
+        scenePhase == .active && isUnlocked ? scanRequest : nil
     }
 
     private var confirmRecovery: Binding<Bool> {
@@ -59,8 +65,8 @@ struct PhoneDataCheckView: View {
                     }
                     .disabled(isScanning)
                 }
-                .task(id: scanRequest) {
-                    guard isScanning else { return }
+                .task(id: activeScanRequest) {
+                    guard activeScanRequest != nil, isScanning else { return }
                     try? await Task.sleep(for: .milliseconds(50))
                     guard !Task.isCancelled, syncSettings.staffVisibility.showsEngineering else { return }
                     scan()
@@ -116,10 +122,17 @@ struct PhoneDataCheckView: View {
             if let modifiedAt = store.modifiedAt {
                 LabeledContent("Modified", value: modifiedAt.formatted(date: .abbreviated, time: .shortened))
             }
-            if let counts = store.counts {
+            switch store.historyAccess {
+            case .available:
                 NavigationLink("View earlier history") {
                     EarlierPhoneHistoryView(store: store, liveStoreURL: liveStoreURL)
                 }
+            case .needsUpgrade:
+                Text("This earlier data needs an upgrade to view")
+            case .unavailable:
+                EmptyView()
+            }
+            if let counts = store.counts {
                 LabeledContent("Doctor contacts with an email", value: "\(counts.contactsWithEmail) of \(counts.doctorContacts)")
                 if counts.doctorContacts > 0 {
                     Button("Bring back doctor contacts") {
@@ -142,9 +155,9 @@ struct PhoneDataCheckView: View {
     }
 
     private func scan() {
-        guard syncSettings.staffVisibility.showsEngineering else { return }
+        guard activeScanRequest != nil, syncSettings.staffVisibility.showsEngineering else { return }
         refreshCurrentCounts()
-        search = EarlierStoreFinder.find(liveStoreURL: liveStoreURL)
+        search = EarlierStoreFinder.find(liveStoreURL: liveStoreURL, historySchema: modelContext.container.schema)
         isScanning = false
     }
 

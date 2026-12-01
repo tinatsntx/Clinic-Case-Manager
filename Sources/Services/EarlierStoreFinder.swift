@@ -1,5 +1,6 @@
 import CoreData
 import Foundation
+import os
 import SwiftData
 
 @MainActor
@@ -22,12 +23,17 @@ enum EarlierStoreFinder {
     }
 
     struct Inspection: Identifiable {
+        enum HistoryAccess: Equatable {
+            case available, needsUpgrade, unavailable
+        }
+
         let id = UUID()
         fileprivate let url: URL
         let location: Location
         let groupID: String?
         let fileSize: Int?
         let modifiedAt: Date?
+        let historyAccess: HistoryAccess
         let counts: Counts?
         let failure: Failure?
     }
@@ -137,9 +143,24 @@ enum EarlierStoreFinder {
         FileManager.default.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
     }
 
+    // A copy reserves its UUID before creating its directory and releases it after attempting deletion.
+    nonisolated private static let ownedCopyNames = OSAllocatedUnfairLock(initialState: Set<String>())
+
     static func sweepTemporaryCopies() {
         sweepInspectionCopies()
-        try? FileManager.default.removeItem(at: historyCopiesDirectory)
+        sweepUnusedHistoryCopies()
+    }
+
+    static func sweepUnusedHistoryCopies() {
+        let manager = FileManager.default
+        guard let entries = try? manager.contentsOfDirectory(
+            at: historyCopiesDirectory, includingPropertiesForKeys: nil
+        ) else { return }
+        // Take the ownership snapshot after listing. A directory created after the listing cannot be swept.
+        let owned = ownedCopyNames.withLock { $0 }
+        for entry in entries where !owned.contains(entry.lastPathComponent) {
+            try? manager.removeItem(at: entry)
+        }
     }
 
     private static func sweepInspectionCopies() {
@@ -161,7 +182,7 @@ enum EarlierStoreFinder {
         return ids.isEmpty ? .noGroups : .groups(ids)
     }
 
-    static func find(liveStoreURL: URL) -> SearchResult {
+    static func find(liveStoreURL: URL, historySchema: Schema? = nil) -> SearchResult {
         let manager = FileManager.default
         let status: ProfileStatus
         if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
@@ -182,12 +203,12 @@ enum EarlierStoreFinder {
             home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
             profileStatus: status,
             appGroups: groups,
-            liveStoreURL: liveStoreURL
+            liveStoreURL: liveStoreURL, historySchema: historySchema
         )
     }
 
     static func find(
-        home: URL, profileStatus: ProfileStatus, appGroups: [AppGroup], liveStoreURL: URL
+        home: URL, profileStatus: ProfileStatus, appGroups: [AppGroup], liveStoreURL: URL, historySchema: Schema? = nil
     ) -> SearchResult {
         sweepInspectionCopies()
         let manager = FileManager.default
@@ -248,8 +269,17 @@ enum EarlierStoreFinder {
             let values = try? candidate.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let counts: Counts?
             let failure: Failure?
+            var historyAccess = Inspection.HistoryAccess.unavailable
             do {
-                counts = try readCopy(of: candidate.url, excluding: liveStoreURL) { try countRecords(in: $0) }
+                counts = try readCopy(of: candidate.url, excluding: liveStoreURL, beforeWritableOpen: { url in
+                    // Release the probe before the existing count/recovery path opens the same copy for migration.
+                    let canOpen = autoreleasepool {
+                        (try? openHistoryCopy(at: url, schema: historySchema ?? StoreRecoveryService.schema)) != nil
+                    }
+                    historyAccess = canOpen ? .available : .needsUpgrade
+                }) { context in
+                    try countRecords(in: context)
+                }
                 failure = nil
             } catch {
                 counts = nil
@@ -257,7 +287,8 @@ enum EarlierStoreFinder {
             }
             return Inspection(
                 url: candidate.url, location: candidate.location, groupID: candidate.groupID,
-                fileSize: values?.fileSize, modifiedAt: values?.contentModificationDate, counts: counts, failure: failure
+                fileSize: values?.fileSize, modifiedAt: values?.contentModificationDate,
+                historyAccess: historyAccess, counts: counts, failure: failure
             )
         }
         return SearchResult(
@@ -313,10 +344,12 @@ enum EarlierStoreFinder {
     }
 
     private static func readCopy<T>(
-        of source: URL, excluding liveStoreURL: URL, read: (ModelContext) throws -> T
+        of source: URL, excluding liveStoreURL: URL,
+        beforeWritableOpen: (URL) -> Void = { _ in }, read: (ModelContext) throws -> T
     ) throws -> T {
         let copy = try protectedCopy(of: source, excluding: liveStoreURL, in: copiesDirectory)
         return try withExtendedLifetime(copy) {
+            beforeWritableOpen(copy.url)
             let container = try openCopy(at: copy.url, schema: StoreRecoveryService.schema, allowsSave: true)
             let context = ModelContext(container)
             context.autosaveEnabled = false
@@ -333,19 +366,27 @@ enum EarlierStoreFinder {
     static func historyReader(for store: Inspection, live: ModelContainer, liveStoreURL: URL) -> EarlierHistoryReader {
         let source = store.url
         return EarlierHistoryReader(live: live) {
-            try protectedCopy(of: source, excluding: liveStoreURL, in: historyCopiesDirectory)
+            try protectedCopy(of: source, excluding: liveStoreURL, in: historyCopiesDirectory) {
+                try Task.checkCancellation()
+            }
         }
     }
 
     final class ProtectedCopy: Sendable {
         let url: URL
         fileprivate init(url: URL) { self.url = url }
-        deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        deinit {
+            let directory = url.deletingLastPathComponent()
+            try? FileManager.default.removeItem(at: directory)
+            _ = EarlierStoreFinder.ownedCopyNames.withLock { $0.remove(directory.lastPathComponent) }
+        }
     }
 
     nonisolated static func protectedCopy(
-        of source: URL, excluding liveStoreURL: URL, in parentDirectory: URL
+        of source: URL, excluding liveStoreURL: URL, in parentDirectory: URL, checkCancellation: () throws -> Void = {}
     ) throws -> ProtectedCopy {
+        try checkCancellation()
         let members: [Member]
         do {
             guard canonical(source).path == source.path, source.path != canonical(liveStoreURL).path else {
@@ -356,9 +397,11 @@ enum EarlierStoreFinder {
             throw Failure(.source, error: error)
         }
         let manager = FileManager.default
+        try checkCancellation()
         var parent = parentDirectory
         let directory = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        _ = ownedCopyNames.withLock { $0.insert(directory.lastPathComponent) }
         do {
             try manager.createDirectory(at: parent, withIntermediateDirectories: true, attributes: protection)
             var resourceValues = URLResourceValues()
@@ -369,17 +412,22 @@ enum EarlierStoreFinder {
                 attributes: protection
             )
         } catch {
+            _ = ownedCopyNames.withLock { $0.remove(directory.lastPathComponent) }
             throw Failure(.copy, error: error)
         }
         let copy = ProtectedCopy(url: directory.appendingPathComponent(source.lastPathComponent))
         do {
             for member in members {
+                try checkCancellation()
                 let destination = directory.appendingPathComponent(member.url.lastPathComponent)
                 try manager.copyItem(at: member.url, to: destination)
                 try manager.setAttributes(protection, ofItemAtPath: destination.path)
             }
+            try checkCancellation()
             // Avoid reading a mismatched database/WAL pair if a source changes during copying.
             guard try storeMembers(at: source) == members else { throw RecoveryError.unavailable }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw Failure(.copy, error: error)
         }
@@ -406,7 +454,11 @@ enum EarlierStoreFinder {
         }
     }
 
-    nonisolated fileprivate static func openCopy(at url: URL, schema: Schema, allowsSave: Bool) throws -> ModelContainer {
+    nonisolated fileprivate static func openHistoryCopy(at url: URL, schema: Schema) throws -> ModelContainer {
+        try openCopy(at: url, schema: schema, allowsSave: false)
+    }
+
+    nonisolated private static func openCopy(at url: URL, schema: Schema, allowsSave: Bool) throws -> ModelContainer {
         let configuration = ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave, cloudKitDatabase: .none)
         do {
             return try ModelContainer(for: schema, configurations: [configuration])
@@ -424,10 +476,15 @@ enum EarlierStoreFinder {
     }
 }
 
-// The source stays immutable. SQLite can update sidecars on the temporary copy
+protocol EarlierHistoryReading: Actor {
+    func read(_ section: EarlierHistorySection, search: String, offset: Int) async throws -> EarlierHistoryPage
+    func close() async
+}
+
+// The source stays immutable. SQLite can update the shared-memory sidecar on the temporary copy
 // even during a read-only open. Closing the visit releases the container and deletes the copy.
 // Each ModelContext stays on this actor. Only value projections leave it.
-actor EarlierHistoryReader {
+actor EarlierHistoryReader: EarlierHistoryReading {
     private let live: ModelContainer
     private let makeCopy: @Sendable () throws -> EarlierStoreFinder.ProtectedCopy
     private var copy: EarlierStoreFinder.ProtectedCopy?
@@ -456,7 +513,7 @@ actor EarlierHistoryReader {
         if earlier == nil {
             let newCopy = try makeCopy()
             try Task.checkCancellation()
-            earlier = try EarlierStoreFinder.openCopy(at: newCopy.url, schema: live.schema, allowsSave: false)
+            earlier = try EarlierStoreFinder.openHistoryCopy(at: newCopy.url, schema: live.schema)
             copy = newCopy
         }
         try Task.checkCancellation()
@@ -468,6 +525,7 @@ actor EarlierHistoryReader {
 
     private func earlierPatients(in context: ModelContext) throws -> [UUID: EarlierHistoryPatient] {
         if let patients { return patients }
+        try Task.checkCancellation()
         var names: [UUID: EarlierHistoryPatient] = [:]
         for patient in try context.fetch(FetchDescriptor<Patient>(), batchSize: Self.pageSize) {
             try Task.checkCancellation()
@@ -504,6 +562,7 @@ actor EarlierHistoryReader {
             let patients = try earlierPatients(in: context)
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             if section == .unfinished, unfinishedCount == nil {
+                try Task.checkCancellation()
                 var count = 0
                 for job in try context.fetch(FetchDescriptor<LabWorkLog>(), batchSize: Self.pageSize) {
                     try Task.checkCancellation()
@@ -555,6 +614,7 @@ actor EarlierHistoryReader {
             descriptor.fetchOffset = start
             let batch = try context.fetch(descriptor)
             for (index, model) in batch.enumerated() {
+                try Task.checkCancellation()
                 guard let row = try project(model) else { continue }
                 if result.rows.count == Self.pageSize {
                     result.nextOffset = start + index
@@ -573,8 +633,10 @@ actor EarlierHistoryReader {
         _ label: String, id: KeyPath<Model, UUID> & Sendable, values: (Model) -> [AnyHashable],
         earlier: ModelContext, current: ModelContext
     ) throws -> EarlierHistoryComparison {
+        try Task.checkCancellation()
         let descriptor = FetchDescriptor<Model>(sortBy: [SortDescriptor(id)])
         var oldRows = try earlier.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
+        try Task.checkCancellation()
         var newRows = try current.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
         var old = oldRows.next()
         var new = newRows.next()

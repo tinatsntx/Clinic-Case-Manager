@@ -235,8 +235,24 @@ final class DoctorActivityStore: ObservableObject {
                 }
             }
         }
-        replace(updated)
+        replace(Self.coalesced(updated))
         return addedAliases
+    }
+
+    /// Replaying a mutation must not stack identical entries; keep the earliest inactivity date.
+    static func coalesced(_ entries: [InactiveDoctorEntry]) -> [InactiveDoctorEntry] {
+        var result: [InactiveDoctorEntry] = []
+        for entry in entries {
+            if let index = result.firstIndex(where: {
+                $0.contactID == entry.contactID && $0.identityKey == entry.identityKey &&
+                    $0.blocksBackfill == entry.blocksBackfill
+            }) {
+                if entry.markedInactiveAt < result[index].markedInactiveAt { result[index] = entry }
+            } else {
+                result.append(entry)
+            }
+        }
+        return result
     }
 
     func reconcile(contacts: [DoctorContact]) {

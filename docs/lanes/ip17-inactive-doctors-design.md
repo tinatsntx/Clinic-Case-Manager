@@ -486,3 +486,20 @@ Paths are relative to `C:\Users\mstin\code\ccm-lanes\iphone` at 64905ab0. I edit
 - **Report grouping:** `buildProviderRows` groups by identity key (`OperationalReportingService.swift:643-645`), so the per-row hide predicate matches the daily-report routing.
 - **Case matching:** the full contact list stays in use (`DoctorDailyReportDispatchView.swift:201`, `:637-643`).
 - **Production email:** the backend does not send email itself, so stopping a send on the phone is enough.
+
+---
+
+## E. Implementation review outcome (2026-12-01)
+
+- **Writer:** gpt-6.2-sol. **Reviewer:** gpt-6-astra, 3 rounds.
+- **Rounds 1 and 2 (all fixed):**
+  - deleted-name daily routing;
+  - inactive rename and merge aliases;
+  - hidden-only workload and executive text.
+- **Round 3 added one invariant.** No contact mutation may turn an inactive provider spelling active. Spellings come from CDL and non-archived lab history.
+- **Round 3 found no CRITICAL or HIGH issues and no likely compile errors.**
+  - **LOW (fixed by the integration owner).** Replaying a mutation stacked duplicate entries. The fix is `DoctorActivityStore.coalesced`, with tests.
+  - **MEDIUM (deferred to IP-17c, per the conductor rule after 3 rounds).** Settings › Restore backup with a backup that has no `inactiveDoctors` replaces contacts without applying the invariant. A surname shared by the restored contacts can then show up again.
+    - It is reachable only through Settings › Restore backup. The owner has been told not to use that while IP-14 is open.
+    - **Fix (IP-17c):** capture contacts and provider history before replacing them, and preserve them against the restored contacts after the save. Add an integration test covering surname ambiguity plus a later backfill.
+- **IP-17b** (the Doctors tab, Lab Quick Log picker, Reassign picker and new-case badge) is still queued.

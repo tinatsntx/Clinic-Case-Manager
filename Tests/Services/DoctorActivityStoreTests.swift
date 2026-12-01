@@ -76,6 +76,34 @@ final class DoctorActivityStoreTests: XCTestCase {
         }
     }
 
+    func testReplayingTheSameRekeyDoesNotStackEntries() throws {
+        try withDefaults { defaults in
+            let store = DoctorActivityStore(defaults: defaults)
+            let first = DoctorContact(name: "Dr Ari Flint", emailTo: "")
+            let linked = DoctorContact(name: "ARI FLINT DDS", emailTo: "")
+            store.setInactive(true, contact: first, contacts: [first], at: inactiveDate)
+            let mutation = DoctorActivityStore.ContactMutation(before: .init([first]), providerNames: [])
+            store.preserveContactMutation(mutation, contacts: [linked], rekeys: [first.id: linked.id])
+            store.preserveContactMutation(mutation, contacts: [linked], rekeys: [first.id: linked.id])
+            XCTAssertEqual(store.entries.count, 1)
+            XCTAssertEqual(store.entries.first?.contactID, linked.id)
+            XCTAssertEqual(store.entries.first?.markedInactiveAt, inactiveDate)
+        }
+    }
+
+    func testCoalescedKeepsEarliestDateAndDistinctEntries() {
+        let id = UUID()
+        let later = inactiveDate.addingTimeInterval(3_600)
+        let entries = [
+            InactiveDoctorEntry(contactID: id, identityKey: "ARI FLINT", displayName: "Dr Ari Flint", markedInactiveAt: later),
+            InactiveDoctorEntry(contactID: id, identityKey: "ARI FLINT", displayName: "Dr Ari Flint", markedInactiveAt: inactiveDate),
+            InactiveDoctorEntry(contactID: nil, identityKey: "ARI FLINT", displayName: "Dr Ari Flint", markedInactiveAt: later),
+        ]
+        let result = DoctorActivityStore.coalesced(entries)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertEqual(result.first { $0.contactID == id }?.markedInactiveAt, inactiveDate)
+    }
+
     func testLocalEditorRenameKeepsEveryNewlyExposedInactiveProviderSpelling() throws {
         try withDefaults { defaults in
             let store = DoctorActivityStore(defaults: defaults)

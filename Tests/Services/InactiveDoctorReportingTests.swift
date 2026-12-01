@@ -1,32 +1,40 @@
 import PDFKit
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class InactiveDoctorReportingTests: XCTestCase {
-    func testDeletedSpellingStaysOutOfDailyPreviewEmailAndPhotosDespiteFuzzyMatch() throws {
-        let deletedName = "Dr Ari Flint"
-        let active = DoctorContact(name: "Dr Ari F Flint", emailTo: "flint@example.test")
-        let contacts = [active]
-        let activity = DoctorActivityResolver(entries: [
-            InactiveDoctorEntry(contactID: nil, identityKey: DoctorActivityResolver.identityKey(deletedName),
-                                displayName: deletedName, markedInactiveAt: date(month: 10, day: 15))
-        ], contacts: contacts)
-        XCTAssertFalse(activity.isInactive(active))
-        XCTAssertTrue(DoctorDailyReportService.caseMatchesDoctor(
-            providerName: deletedName, doctor: active, allDoctors: contacts
-        ))
-        XCTAssertTrue(DoctorContactSyncService.backfillCandidates(
-            providers: [deletedName], contactNames: contacts.map(\.name)
-        ).isEmpty)
-
+    func testRenamedInactiveFlintStaysOutOfDailySnapshotsPhotosAndExecutiveRows() throws {
+        let inactive = DoctorContact(name: "Dr Ari Flint", emailTo: "inactive@example.test")
+        let previousName = inactive.name
+        let active = DoctorContact(name: "Dr Ari F Flint", emailTo: "active@example.test")
+        let contacts = [inactive, active]
+        let context = try makeContactContext()
+        let (store, defaults, suite) = try makeActivityStore()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for contact in contacts { context.insert(contact) }
         let reportDate = date(month: 11, day: 9)
-        let deletedCase = CDLCaseLog(date: reportDate, direction: "Outgoing", status: "at-CDL",
-                                     provider: deletedName, patientId: "FICTIONAL, F7301", caseType: "Crown",
+        let inactiveCase = CDLCaseLog(date: reportDate, direction: "Outgoing", status: "at-CDL",
+                                     provider: previousName, patientId: "FICTIONAL, F7301", caseType: "Crown",
                                      sentToCdlAt: reportDate, docCaseId: "SYN-731")
         let activeCase = CDLCaseLog(date: reportDate, direction: "Outgoing", status: "at-CDL",
                                     provider: active.name, patientId: "FICTIONAL, F7302", caseType: "Crown",
                                     sentToCdlAt: reportDate, docCaseId: "SYN-732")
-        let cases = [deletedCase, activeCase]
+        let cases = [inactiveCase, activeCase]
+        for row in cases { context.insert(row) }
+        try context.save()
+        store.setInactive(true, contact: inactive, contacts: contacts, at: date(month: 10, day: 15))
+        XCTAssertTrue(store.resolver(contacts: contacts).isInactive(providerName: previousName))
+        let activity = try rename(inactive, to: "Dr Ari Meadow", contacts: contacts, store: store, in: context)
+        XCTAssertTrue(DoctorDailyReportService.caseMatchesDoctor(
+            providerName: previousName, doctor: active, allDoctors: contacts
+        ))
+        XCTAssertTrue(DoctorContactSyncService.backfillCandidates(
+            providers: [previousName], contactNames: contacts.map(\.name)
+        ).isEmpty)
+        XCTAssertFalse(activity.isInactive(active))
+        XCTAssertTrue(activity.isInactive(inactive))
+
         let preview = DoctorDailyReportService.buildSnapshot(
             doctor: active, cases: cases, reportDate: reportDate, allDoctors: contacts,
             isInactiveProvider: activity.isInactive(providerName:)
@@ -44,7 +52,7 @@ final class InactiveDoctorReportingTests: XCTestCase {
         XCTAssertEqual(combined.snapshots.flatMap(\.atCDL).map(\.caseNumber), ["SYN-732"])
 
         let recordedAt = reportDate.addingTimeInterval(-60)
-        for (name, row) in [("inactive.jpg", deletedCase), ("active.jpg", activeCase)] {
+        for (name, row) in [("inactive.jpg", inactiveCase), ("active.jpg", activeCase)] {
             row.attachments = [name]
             XCTAssertTrue(CDLCasePhotoRecordService.appendRecord(filename: name, kind: .outgoing, recordedAt: recordedAt, to: row))
         }
@@ -53,17 +61,52 @@ final class InactiveDoctorReportingTests: XCTestCase {
             reportDate: reportDate, includeReportedOnReportDay: false, doctorActivity: activity
         )
         XCTAssertEqual(plan.included.map(\.caseID), [activeCase.id])
-        XCTAssertEqual(plan.waiting.map(\.caseID), [deletedCase.id])
-        XCTAssertEqual(plan.waiting.map(\.reason), [.doctorInactive(doctorName: deletedName)])
+        XCTAssertEqual(plan.waiting.map(\.caseID), [inactiveCase.id])
+        XCTAssertEqual(plan.waiting.map(\.reason), [.doctorInactive(doctorName: previousName)])
 
         let interval = ExecutiveReportPeriod.month.interval(anchorDate: reportDate)
         let executive = OperationalReportingService.buildProviderRows(cdlRows: cases, labRows: [], interval: interval) {
             activity.isHidden(providerName: $0, periodStart: interval.start)
         }
         XCTAssertEqual(executive.visible.map(\.doctorName), [active.name])
-        XCTAssertEqual(executive.hidden.map(\.doctorName), [deletedName])
+        XCTAssertEqual(executive.hidden.map(\.doctorName), [previousName])
         XCTAssertEqual(executive.visible.first?.cdlCreated, 1)
         XCTAssertEqual(executive.hidden.first?.cdlCreated, 1)
+    }
+
+    func testRenamedInactiveFlintPreservesLabOnlyHistoryAndIgnoresArchivedSpellings() throws {
+        let inactive = DoctorContact(name: "Dr Ari Flint", emailTo: "")
+        let active = DoctorContact(name: "Dr Ari F Flint", emailTo: "")
+        let contacts = [inactive, active]
+        let context = try makeContactContext()
+        let (store, defaults, suite) = try makeActivityStore()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for contact in contacts { context.insert(contact) }
+        let reportDay = date(month: 11, day: 9)
+        let previousName = inactive.name
+        let lab = LabWorkLog(receivedAt: reportDay, doctorName: previousName, patientDisplayKey: "FICTIONAL, F7303",
+                             taskTypeKeys: [LabWorkTaskType.customTray.rawValue])
+        let archived = LabWorkLog(receivedAt: reportDay, doctorName: "AF", patientDisplayKey: "FICTIONAL, F7304",
+                                  taskTypeKeys: [LabWorkTaskType.customTray.rawValue], isArchived: true)
+        context.insert(lab)
+        context.insert(archived)
+        try context.save()
+        store.setInactive(true, contact: inactive, contacts: contacts, at: date(month: 10, day: 15))
+        XCTAssertTrue(store.resolver(contacts: contacts).isInactive(providerName: archived.doctorName))
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+
+        let activity = try rename(inactive, to: "Dr Ari Meadow", contacts: contacts, store: store, in: context)
+        XCTAssertEqual(activity.markedInactiveAt(forProvider: previousName), date(month: 10, day: 15))
+        XCTAssertFalse(activity.isInactive(providerName: archived.doctorName))
+        XCTAssertFalse(activity.isInactive(active))
+
+        let interval = ExecutiveReportPeriod.month.interval(anchorDate: reportDay)
+        let workload = OperationalReportingService.buildProviderRows(cdlRows: [], labRows: [lab, archived], interval: interval) {
+            activity.isHidden(providerName: $0, periodStart: interval.start)
+        }
+        XCTAssertTrue(workload.visible.isEmpty)
+        XCTAssertEqual(workload.hidden.map(\.doctorName), [previousName])
+        XCTAssertEqual(workload.hidden.first?.labReceived, 1)
     }
 
     func testDailyWorkloadDistinguishesHiddenOnlyActivityFromAnEmptyDay() {
@@ -180,6 +223,50 @@ final class InactiveDoctorReportingTests: XCTestCase {
         }
     }
 
+    func testHiddenOnlyPeriodShowsAggregateInBriefAndPDFInsteadOfEmptyMessage() throws {
+        let inactive = DoctorContact(name: "Dr Zuri Bramble", emailTo: "")
+        let activity = resolver(for: inactive, contacts: [inactive], markedAt: date(month: 10, day: 15))
+        let anchor = date(month: 11, day: 20)
+        let sentAt = date(month: 11, day: 9)
+        let cdl = [completed(inactive.name, at: sentAt, number: "SYN-714")]
+        let lab = [
+            LabWorkLog(receivedAt: sentAt, doctorName: inactive.name, patientDisplayKey: "FICTIONAL, F7310",
+                       taskTypeKeys: [LabWorkTaskType.customTray.rawValue])
+        ]
+
+        let brief = ExecutiveReportPDFService.executiveBrief(
+            rows: cdl, labRows: lab, period: .month, anchorDate: anchor, doctorActivity: activity
+        )
+        let pdf = try exportedText(cdl, labRows: lab, anchor: anchor, activity: activity)
+        let hiddenOnlyMessage = "All provider activity in this reporting window is included in clinic totals under inactive doctors."
+        let emptyMessage = "No CDL In provider activity was recorded in this reporting window."
+        let footnote = "Inactive doctors not listed: 1 CDL In, 1 CDL Done, 1 lab received, 1 open (included in clinic totals)."
+        for report in [brief, pdf] {
+            XCTAssertTrue(report.contains(hiddenOnlyMessage))
+            XCTAssertTrue(report.contains(footnote))
+            XCTAssertFalse(report.contains(emptyMessage))
+            XCTAssertFalse(report.contains("Top CDL volume provider"))
+        }
+        XCTAssertFalse(brief.contains(inactive.name))
+
+        let labOnlyBrief = ExecutiveReportPDFService.executiveBrief(
+            rows: [], labRows: lab, period: .month, anchorDate: anchor, doctorActivity: activity
+        )
+        let labOnlyPDF = try exportedText([], labRows: lab, anchor: anchor, activity: activity)
+        for report in [labOnlyBrief, labOnlyPDF] {
+            XCTAssertTrue(report.contains(hiddenOnlyMessage))
+            XCTAssertTrue(report.contains("Inactive doctors not listed: 1 lab received, 1 open (included in clinic totals)."))
+            XCTAssertFalse(report.contains(emptyMessage))
+        }
+
+        let emptyBrief = ExecutiveReportPDFService.executiveBrief(rows: [], period: .month, anchorDate: anchor, doctorActivity: activity)
+        let emptyPDF = try exportedText([], anchor: anchor, activity: activity)
+        for report in [emptyBrief, emptyPDF] {
+            XCTAssertTrue(report.contains(emptyMessage))
+            XCTAssertFalse(report.contains("Inactive doctors not listed"))
+        }
+    }
+
     func testRiskRegisterGroupsInactiveOpenCasesAtEnd() throws {
         let inactive = DoctorContact(name: "Dr Tern", emailTo: "")
         let active = DoctorContact(name: "Dr Vale", emailTo: "")
@@ -199,6 +286,33 @@ final class InactiveDoctorReportingTests: XCTestCase {
         XCTAssertTrue(risks[group.upperBound...].contains(inactive.name))
     }
 
+    private func makeContactContext() throws -> ModelContext {
+        let container = try ModelContainer(
+            for: DoctorContact.self, CDLCaseLog.self, LabWorkLog.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        return ModelContext(container)
+    }
+
+    private func makeActivityStore() throws -> (DoctorActivityStore, UserDefaults, String) {
+        let suite = "InactiveDoctorReportingTests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        return (DoctorActivityStore(defaults: defaults), defaults, suite)
+    }
+
+    private func rename(
+        _ doctor: DoctorContact, to name: String, contacts: [DoctorContact], store: DoctorActivityStore, in context: ModelContext
+    ) throws -> DoctorActivityResolver {
+        let mutation = try store.captureContactMutation(contacts: contacts, in: context)
+        let original = DoctorContactEditorDraft(doctor)
+        var draft = original
+        draft.name = name
+        XCTAssertTrue(draft.apply(to: doctor, opened: original).isEmpty)
+        try context.save()
+        XCTAssertTrue(store.preserveContactMutation(mutation, contacts: contacts))
+        return store.resolver(contacts: contacts)
+    }
+
     private func resolver(for contact: DoctorContact, contacts: [DoctorContact], markedAt: Date) -> DoctorActivityResolver {
         let entry = InactiveDoctorEntry(contactID: contact.id, identityKey: DoctorActivityResolver.identityKey(contact.name),
                                         displayName: contact.name, markedInactiveAt: markedAt)
@@ -216,11 +330,15 @@ final class InactiveDoctorReportingTests: XCTestCase {
     }
 
     private func aggregateLines(_ brief: String) -> [Substring] {
-        brief.split(separator: "\n").filter { !$0.hasPrefix("- Top CDL volume provider") }
+        brief.split(separator: "\n").filter {
+            !$0.hasPrefix("- Top CDL volume provider") && !$0.hasPrefix("- Inactive doctors not listed")
+        }
     }
 
-    private func exportedText(_ cases: [CDLCaseLog], anchor: Date, activity: DoctorActivityResolver) throws -> String {
-        let url = try ExecutiveReportPDFService.export(rows: cases, period: .month, anchorDate: anchor, doctorActivity: activity)
+    private func exportedText(
+        _ cases: [CDLCaseLog], labRows: [LabWorkLog] = [], anchor: Date, activity: DoctorActivityResolver
+    ) throws -> String {
+        let url = try ExecutiveReportPDFService.export(rows: cases, labRows: labRows, period: .month, anchorDate: anchor, doctorActivity: activity)
         defer { try? FileManager.default.removeItem(at: url) }
         let pdf = try XCTUnwrap(PDFDocument(url: url))
         let text = try XCTUnwrap(pdf.string)

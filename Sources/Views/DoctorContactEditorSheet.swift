@@ -141,7 +141,7 @@ struct DoctorContactEditorSheet: View {
             .alert("Previous provider names kept inactive", isPresented: $showRenameNotice) {
                 Button("OK") { finishSave() }
             } message: {
-                Text("Previous provider names will stay inactive if they reappear in Doctor Contacts.")
+                Text("Previous provider names will stay inactive in reports.")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -217,14 +217,14 @@ struct DoctorContactEditorSheet: View {
                 }
             }
 
-            let editingInactiveName = inactiveSince != nil && draft.name != original.name
-            if editingInactiveName && doctorActivity.hasLoadFailure {
+            let changesContactName = doctor == nil || draft.name != original.name
+            if inactiveSince != nil && changesContactName && doctorActivity.hasLoadFailure {
                 validationMessage = DoctorActivityStore.loadWarning
                 return
             }
-            let providers = editingInactiveName ? try modelContext.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider) : []
-            let contactNamesBefore = editingInactiveName ? currentContacts.map(\.name) : []
             if modelContext.hasChanges { try modelContext.save() }
+            let mutation = changesContactName
+                ? try doctorActivity.captureContactMutation(contacts: currentContacts, in: modelContext) : nil
             let originalDoctorName = doctor?.name
             let currentPanColor = doctor.flatMap { labSettings.panColor(for: $0) } ?? ""
             let savedDoctor: DoctorContact
@@ -255,19 +255,18 @@ struct DoctorContactEditorSheet: View {
                 modelContext.rollback()
                 throw error
             }
+            let contactsAfter = doctor == nil ? currentContacts + [savedDoctor] : currentContacts
+            let preservedAliases = mutation.map {
+                doctorActivity.preserveContactMutation($0, contacts: contactsAfter)
+            } ?? false
             if makeActive == true {
-                doctorActivity.setInactive(false, contact: savedDoctor, contacts: currentContacts + [savedDoctor])
+                doctorActivity.setInactive(false, contact: savedDoctor, contacts: contactsAfter)
             } else if makeActive == false {
-                doctorActivity.reconcile(contacts: currentContacts + [savedDoctor])
+                doctorActivity.reconcile(contacts: contactsAfter)
             }
-            if let originalDoctorName, savedDoctor.name != originalDoctorName, let inactiveSince {
-                if doctorActivity.updateName(
-                    contact: savedDoctor, previousName: originalDoctorName, inactiveSince: inactiveSince,
-                    providers: providers, contactNamesBefore: contactNamesBefore, contacts: currentContacts
-                ) {
-                    showRenameNotice = true
-                    return
-                }
+            if preservedAliases, originalDoctorName != nil {
+                showRenameNotice = true
+                return
             }
             finishSave()
         } catch {

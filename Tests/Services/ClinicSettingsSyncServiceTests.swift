@@ -1109,7 +1109,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         init() throws {
             defaults = UserDefaults(suiteName: suite)!
             container = try ModelContainer(
-                for: DoctorContact.self, DoctorDailyReportLog.self, CDLCaseLog.self,
+                for: DoctorContact.self, DoctorDailyReportLog.self, CDLCaseLog.self, LabWorkLog.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true)
             )
             context = container.mainContext

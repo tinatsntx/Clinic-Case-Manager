@@ -24,9 +24,8 @@ final class DoctorContactDedupeServiceTests: XCTestCase {
         ).isEmpty)
     }
 
-    func testDedupeOmitsMixedStatusAndCarriesInactiveEntryIntoPrimary() throws {
-        let container = try ModelContainer(for: DoctorContact.self, DoctorDailyReportLog.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    func testMergingInactiveLantarnPreservesSurnameHistoryAndStopsBackfill() throws {
+        let container = try makeReportContainer()
         let context = ModelContext(container)
         let suite = "DoctorDedupeActivityTests-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -35,21 +34,36 @@ final class DoctorContactDedupeServiceTests: XCTestCase {
         let primary = DoctorContact(name: "Dr Jules Lantern", emailTo: "primary@example.test")
         let duplicate = DoctorContact(name: "Dr Jules Lantarn", emailTo: "")
         let duplicateID = duplicate.id
-        let duplicateName = duplicate.name
         let contacts = [primary, duplicate]
         for doctor in contacts { context.insert(doctor) }
+        let sentAt = Date()
+        let row = CDLCaseLog(date: sentAt, direction: "Outgoing", status: "at-CDL", provider: "Lantarn",
+                             patientId: "FICTIONAL, F7309", caseType: "Crown", sentToCdlAt: sentAt)
+        context.insert(row)
         try context.save()
 
         store.setInactive(true, contact: duplicate, contacts: contacts, at: .distantPast)
         XCTAssertTrue(DoctorContactDedupeService.suggestions(from: contacts, activity: store.resolver(contacts: contacts)).isEmpty)
         store.setInactive(true, contact: primary, contacts: contacts)
         XCTAssertFalse(DoctorContactDedupeService.suggestions(from: contacts, activity: store.resolver(contacts: contacts)).isEmpty)
+        XCTAssertTrue(store.resolver(contacts: contacts).isInactive(providerName: "Lantarn"))
 
         try DoctorContactDedupeService.merge(primary: primary, duplicate: duplicate, in: context, activityStore: store)
         XCTAssertEqual(try context.fetch(FetchDescriptor<DoctorContact>()).map(\.id), [primary.id])
         XCTAssertFalse(store.entries.contains { $0.contactID == duplicateID })
         XCTAssertEqual(store.resolver(contacts: [primary]).markedInactiveAt(for: primary), .distantPast)
-        XCTAssertTrue(store.resolver(contacts: [primary]).isInactive(providerName: duplicateName))
+        let activity = store.resolver(contacts: [primary])
+        XCTAssertEqual(activity.markedInactiveAt(forProvider: "Lantarn"), .distantPast)
+        XCTAssertEqual(store.entries.first(where: { $0.identityKey == "LANTARN" })?.blocksBackfill, true)
+        let clinicState = WebCDLSyncStateStore(defaults: defaults, key: "synthetic-clinic")
+        let clinic = ClinicSettingsCache(currentStore: { clinicState })
+        XCTAssertEqual(DoctorContactSyncService.backfillFromCases(in: context, clinic: clinic, activityStore: store), 0)
+        let interval = ExecutiveReportPeriod.month.interval(anchorDate: sentAt)
+        let workload = OperationalReportingService.buildProviderRows(cdlRows: [row], labRows: [], interval: interval) {
+            activity.isHidden(providerName: $0, periodStart: interval.start)
+        }
+        XCTAssertTrue(workload.visible.isEmpty)
+        XCTAssertEqual(workload.hidden.map(\.doctorName), ["Lantarn"])
     }
 
     func testSuggestionsFindLikelyDuplicateDoctorNames() {

@@ -2,22 +2,32 @@ import Foundation
 import SwiftData
 
 enum DoctorContactSyncService {
-    static func backfillFromCases(in context: ModelContext, clinic: ClinicSettingsCache = .shared) -> Int {
+    static func backfillFromCases(
+        in context: ModelContext, clinic: ClinicSettingsCache = .shared, activityStore: DoctorActivityStore = .shared
+    ) -> Int {
         // Case-derived placeholders must not recreate contacts the clinic removed.
         guard !clinic.state.hasContactAuthority else { return 0 }
         do {
             let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
 
-            // Kept inactive contacts participate in routing just like active contacts.
-            let candidates = backfillCandidates(providers: rows.map(\.provider), contactNames: contacts.map(\.name))
-            for candidate in candidates {
-                context.insert(DoctorContact(
-                    name: candidate.name, emailTo: "", sendDailyReport: true, preferredTimezone: "America/Chicago"
-                ))
+            let candidates = backfillCandidates(
+                providers: rows.map(\.provider), contactNames: contacts.map(\.name),
+                excluding: activityStore.backfillSuppressedKeys
+            )
+            guard !candidates.isEmpty else { return 0 }
+            let mutation = try activityStore.captureContactMutation(contacts: contacts, in: context, cdlRows: rows)
+            let added = candidates.map { candidate in
+                DoctorContact(name: candidate.name, emailTo: "", sendDailyReport: true, preferredTimezone: "America/Chicago")
             }
-
-            if !candidates.isEmpty { try context.save() }
+            for contact in added { context.insert(contact) }
+            do {
+                try context.save()
+            } catch {
+                for contact in added { context.delete(contact) }
+                throw error
+            }
+            activityStore.preserveContactMutation(mutation, contacts: contacts + added)
             return candidates.count
         } catch {
             return 0
@@ -30,26 +40,19 @@ enum DoctorContactSyncService {
     }
 
     static func historyRecreatedByRemoving(
-        _ contact: DoctorContact, providers: [String], contacts: [DoctorContact]
+        _ contact: DoctorContact, providers: [String], contacts: [DoctorContact], excluding: Set<String> = []
     ) -> [BackfillCandidate] {
-        newlyExposedBackfillCandidates(
-            providers: providers, before: contacts.map(\.name),
-            after: contacts.filter { $0.id != contact.id }.map(\.name)
-        )
-    }
-
-    static func newlyExposedBackfillCandidates(
-        providers: [String], before: [String], after: [String]
-    ) -> [BackfillCandidate] {
-        let existing = Set(backfillCandidates(providers: providers, contactNames: before).map {
-            DoctorActivityResolver.identityKey($0.name)
-        })
-        return backfillCandidates(providers: providers, contactNames: after)
+        let existing = Set(backfillCandidates(providers: providers, contactNames: contacts.map(\.name), excluding: excluding)
+            .map { DoctorActivityResolver.identityKey($0.name) })
+        let remaining = contacts.filter { $0.id != contact.id }.map(\.name)
+        return backfillCandidates(providers: providers, contactNames: remaining, excluding: excluding)
             .filter { !existing.contains(DoctorActivityResolver.identityKey($0.name)) }
     }
 
-    static func backfillCandidates(providers: [String], contactNames: [String]) -> [BackfillCandidate] {
-        let existing = Set(contactNames.map(DoctorActivityResolver.identityKey))
+    static func backfillCandidates(
+        providers: [String], contactNames: [String], excluding: Set<String> = []
+    ) -> [BackfillCandidate] {
+        let existing = Set(contactNames.map(DoctorActivityResolver.identityKey)).union(excluding)
         let ignored: Set<String> = [
             "",
             "-",

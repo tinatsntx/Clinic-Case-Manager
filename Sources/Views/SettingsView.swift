@@ -1581,13 +1581,13 @@ struct SettingsView: View {
             let rows = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
             let contacts = try modelContext.fetch(FetchDescriptor<DoctorContact>())
             let history = DoctorContactSyncService.historyRecreatedByRemoving(
-                doctor, providers: rows.map(\.provider), contacts: contacts
+                doctor, providers: rows.map(\.provider), contacts: contacts, excluding: doctorActivity.backfillSuppressedKeys
             )
             let count = history.reduce(0) { $0 + $1.caseCount }
             if count > 0 {
                 requestInactivity(for: doctor, historyCount: count)
             } else {
-                try deleteDoctorContact(doctor, contacts: contacts)
+                try deleteDoctorContact(doctor, contacts: contacts, cdlRows: rows)
             }
         } catch {
             doctorContactMessageIsError = true
@@ -1623,15 +1623,18 @@ struct SettingsView: View {
         doctorContactMessage = "Marked \(request.doctor.name) inactive."
     }
 
-    private func deleteDoctorContact(_ doctor: DoctorContact, contacts: [DoctorContact]) throws {
+    private func deleteDoctorContact(
+        _ doctor: DoctorContact, contacts: [DoctorContact], cdlRows: [CDLCaseLog]
+    ) throws {
         if modelContext.hasChanges { try modelContext.save() }
         let deletedDoctorName = doctor.name
         let id = doctor.id
-        let inactiveSince = doctorActivity.resolver(contacts: contacts).markedInactiveAt(for: doctor)
+        let mutation = try doctorActivity.captureContactMutation(contacts: contacts, in: modelContext, cdlRows: cdlRows)
+        let remaining = contacts.filter { $0.id != id }
         modelContext.delete(doctor)
         do {
             try modelContext.save()
-            doctorActivity.retainDeletedContact(id: id, name: deletedDoctorName, inactiveSince: inactiveSince)
+            doctorActivity.preserveContactMutation(mutation, contacts: remaining, deletedContactID: id)
             labSettings.setPanColor("", forDoctorName: deletedDoctorName)
             labSettings.saveSettings()
             doctorContactMessageIsError = false

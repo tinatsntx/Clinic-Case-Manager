@@ -738,6 +738,7 @@ enum EarlierDoctorContactRecovery {
         var result = Result()
         var claimedIDs: Set<UUID> = []
         var withoutIDMatch: [DoctorContact] = []
+        var addedContacts: [DoctorContact] = []
 
         func hasClinicName(_ name: String) -> Bool {
             guard ClinicSettingsValues.canLinkName(name) else { return false }
@@ -806,7 +807,7 @@ enum EarlierDoctorContactRecovery {
                 )
                 copy.practice = contact.practice
                 copy.linkedLocalPanColor = contact.linkedLocalPanColor
-                context.insert(copy)
+                addedContacts.append(copy)
                 result.added += 1
             } else {
                 result.skippedAmbiguous += 1
@@ -821,7 +822,13 @@ enum EarlierDoctorContactRecovery {
             }
             apply(match.earlier, to: match.current)
         }
+        let activityStore = DoctorActivityStore.shared
+        let mutation = addedContacts.isEmpty ? nil : try activityStore.captureContactMutation(contacts: current, in: context)
+        for contact in addedContacts { context.insert(contact) }
         if context.hasChanges { try context.save() }
+        if let mutation {
+            activityStore.preserveContactMutation(mutation, contacts: current + addedContacts)
+        }
         return result
     }
 

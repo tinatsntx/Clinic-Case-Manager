@@ -1,24 +1,39 @@
 import Combine
 import Foundation
+import SwiftData
 
 struct InactiveDoctorEntry: Codable, Hashable {
     var contactID: UUID?
     var identityKey: String
     var displayName: String
     var markedInactiveAt: Date
+    // Historical aliases suppress placeholders. Delete tombstones still allow inactive rows to return.
+    var blocksBackfill: Bool? = nil
 }
 
 struct DoctorActivityResolver {
-    private let contacts: [DoctorContact]
+    struct ContactSnapshot: Equatable {
+        let namesByID: [UUID: String]
+
+        init(_ contacts: [DoctorContact]) {
+            namesByID = Dictionary(contacts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    private let contactNames: [String]
     private let inactiveSince: [String: Date]
 
     init(entries: [InactiveDoctorEntry], contacts: [DoctorContact]) {
-        self.contacts = contacts
+        self.init(entries: entries, snapshot: ContactSnapshot(contacts))
+    }
+
+    init(entries: [InactiveDoctorEntry], snapshot: ContactSnapshot) {
+        contactNames = Array(snapshot.namesByID.values)
         guard !entries.isEmpty else {
             inactiveSince = [:]
             return
         }
-        let keysByID = Dictionary(contacts.map { ($0.id, Self.identityKey($0.name)) }, uniquingKeysWith: { first, _ in first })
+        let keysByID = snapshot.namesByID.mapValues(Self.identityKey)
         var dates: [String: Date] = [:]
         for entry in entries {
             let key = entry.contactID.flatMap { keysByID[$0] } ?? entry.identityKey
@@ -53,16 +68,29 @@ struct DoctorActivityResolver {
         return periodStart >= date
     }
 
-    private func markedInactiveAt(forProvider name: String) -> Date? {
+    func markedInactiveAt(forProvider name: String) -> Date? {
         guard !inactiveSince.isEmpty else { return nil }
         let key = Self.identityKey(name)
         guard !key.isEmpty else { return nil }
         if let date = inactiveSince[key] { return date }
-        if contacts.contains(where: { Self.identityKey($0.name) == key }) { return nil }
-        let routed = contacts.first {
-            DoctorDailyReportService.caseMatchesDoctor(providerName: name, doctor: $0, allDoctors: contacts)
+        let routed = DoctorDailyReportService.routedDoctorIdentityKey(providerName: name, doctorNames: contactNames)
+        return routed.flatMap { inactiveSince[$0] }
+    }
+
+    static func preservedEntries(
+        before: Self, after: ContactSnapshot, entries: [InactiveDoctorEntry], providerNames: [String]
+    ) -> [InactiveDoctorEntry] {
+        let after = Self(entries: entries, snapshot: after)
+        var seen: Set<String> = []
+        var updated = entries
+        for name in providerNames {
+            let key = identityKey(name)
+            guard seen.insert(key).inserted, let date = before.markedInactiveAt(forProvider: name) else { continue }
+            if let afterDate = after.markedInactiveAt(forProvider: name), afterDate <= date { continue }
+            updated.append(InactiveDoctorEntry(contactID: nil, identityKey: key, displayName: name,
+                                               markedInactiveAt: date, blocksBackfill: true))
         }
-        return routed.flatMap { markedInactiveAt(for: $0) }
+        return updated
     }
 }
 
@@ -98,6 +126,10 @@ final class DoctorActivityStore: ObservableObject {
         }
     }
 
+    var backfillSuppressedKeys: Set<String> {
+        Set(entries.filter { $0.blocksBackfill == true }.map(\.identityKey))
+    }
+
     func resolver(contacts: [DoctorContact]) -> DoctorActivityResolver {
         DoctorActivityResolver(entries: entries, contacts: contacts)
     }
@@ -119,76 +151,99 @@ final class DoctorActivityStore: ObservableObject {
         }
     }
 
-    func retainDeletedContact(id: UUID, name: String, inactiveSince: Date?, at date: Date = .now) {
-        let key = DoctorActivityResolver.identityKey(name)
-        guard !key.isEmpty else { return }
-        let retained = InactiveDoctorEntry(contactID: nil, identityKey: key, displayName: name,
-                                           markedInactiveAt: inactiveSince ?? date)
-        replace(entries.filter { $0.contactID != id && !($0.contactID == nil && $0.identityKey == key) } + [retained])
+    struct ContactMutation {
+        let before: DoctorActivityResolver.ContactSnapshot
+        let providerNames: [String]
     }
 
-    func rekey(from oldID: UUID, to contact: DoctorContact) {
-        replace(entries.map { entry in
-            guard entry.contactID == oldID else { return entry }
-            return InactiveDoctorEntry(contactID: contact.id, identityKey: DoctorActivityResolver.identityKey(contact.name),
-                                       displayName: contact.name, markedInactiveAt: entry.markedInactiveAt)
-        })
+    private static func providerNames(in context: ModelContext, cdlRows: [CDLCaseLog]? = nil) throws -> [String] {
+        let cdlRows = try (cdlRows ?? context.fetch(FetchDescriptor<CDLCaseLog>()))
+        let labRows = try context.fetch(FetchDescriptor<LabWorkLog>(predicate: #Predicate { !$0.isArchived }))
+        return cdlRows.map(\.provider) + labRows.map(\.doctorName)
     }
 
-    func mergeInactiveContact(id: UUID, name: String, inactiveSince: Date, into primary: DoctorContact) {
-        let oldKey = DoctorActivityResolver.identityKey(name)
-        let newKey = DoctorActivityResolver.identityKey(primary.name)
-        var updated = entries.filter { $0.contactID != id }
-        updated.append(InactiveDoctorEntry(contactID: primary.id, identityKey: newKey,
-                                           displayName: primary.name, markedInactiveAt: inactiveSince))
-        // A similar spelling can be distinct to backfill, even when the user merges the contacts.
-        if oldKey != newKey {
-            updated.append(InactiveDoctorEntry(contactID: nil, identityKey: oldKey,
-                                               displayName: name, markedInactiveAt: inactiveSince))
+    func captureContactMutation(
+        contacts: [DoctorContact], in context: ModelContext, cdlRows: [CDLCaseLog]? = nil
+    ) throws -> ContactMutation {
+        try captureContactMutation(before: .init(contacts), in: context, cdlRows: cdlRows)
+    }
+
+    func captureContactMutation(
+        before: DoctorActivityResolver.ContactSnapshot, in context: ModelContext, cdlRows: [CDLCaseLog]? = nil
+    ) throws -> ContactMutation {
+        guard !hasLoadFailure || entries.isEmpty else { throw ContactMutationError.unreadableActivity }
+        let names = entries.isEmpty ? [] : try Self.providerNames(in: context, cdlRows: cdlRows)
+        return ContactMutation(before: before, providerNames: names)
+    }
+
+    enum ContactMutationError: LocalizedError {
+        case unreadableActivity
+
+        var errorDescription: String? {
+            "Doctor contact changes cannot be saved while inactive doctor settings are partly unreadable."
         }
-        replace(updated)
     }
 
     @discardableResult
-    func updateName(
-        contact: DoctorContact, previousName: String, inactiveSince: Date,
-        providers: [String], contactNamesBefore: [String], contacts: [DoctorContact]
+    func preserveContactMutation(
+        _ mutation: ContactMutation, contacts: [DoctorContact], rekeys: [UUID: UUID] = [:],
+        deletedContactID: UUID? = nil, at date: Date = .now
     ) -> Bool {
-        let newKey = DoctorActivityResolver.identityKey(contact.name)
-        let oldKey = DoctorActivityResolver.identityKey(previousName)
-        guard !newKey.isEmpty else { return false }
-        var updated = entries.filter { $0.contactID != contact.id }
-        updated.append(InactiveDoctorEntry(contactID: contact.id, identityKey: newKey,
-                                           displayName: contact.name, markedInactiveAt: inactiveSince))
+        guard !entries.isEmpty || deletedContactID != nil else { return false }
+        let after = DoctorActivityResolver.ContactSnapshot(contacts)
+        guard mutation.before != after else { return false }
+        let before = DoctorActivityResolver(entries: entries, snapshot: mutation.before)
+        let remainingKeys = Set(after.namesByID.values.map(DoctorActivityResolver.identityKey))
+        var carried: [InactiveDoctorEntry] = []
+        var replacedIDs: Set<UUID> = []
+        var providerNames = mutation.providerNames
 
-        var aliases: [String] = []
-        if oldKey != newKey && !oldKey.isEmpty {
-            aliases = DoctorContactSyncService.newlyExposedBackfillCandidates(
-                providers: providers, before: contactNamesBefore, after: contacts.map(\.name)
-            ).map(\.name).filter { name in
-                // Clinic sync can change several contacts in a batch. Keep names this identity previously routed.
-                DoctorDailyReportService.routedDoctorIdentityKey(providerName: name, doctorNames: contactNamesBefore) == oldKey
-            }
-            if contacts.contains(where: { $0.id != contact.id && DoctorActivityResolver.identityKey($0.name) == oldKey }) {
-                aliases.append(previousName)
+        // Carry inactivity with renamed or adopted contacts, even if a same-key sibling supplied it.
+        for (id, oldName) in mutation.before.namesByID {
+            let newID = rekeys[id] ?? id
+            guard let newName = after.namesByID[newID], newID != id || newName != oldName,
+                  let inactiveDate = before.markedInactiveAt(forProvider: oldName) else { continue }
+            let oldKey = DoctorActivityResolver.identityKey(oldName)
+            let newKey = DoctorActivityResolver.identityKey(newName)
+            guard !newKey.isEmpty else { continue }
+            replacedIDs.insert(id)
+            carried.append(InactiveDoctorEntry(contactID: newID, identityKey: newKey,
+                                               displayName: newName, markedInactiveAt: inactiveDate))
+            if oldKey != newKey && (newID != id || remainingKeys.contains(oldKey)) {
+                providerNames.append(oldName)
             }
         }
-        for name in aliases {
+
+        var updated = entries.filter { entry in
+            entry.contactID.map { !replacedIDs.contains($0) } ?? true
+        } + carried
+        let preserved = DoctorActivityResolver.preservedEntries(
+            before: before, after: after, entries: updated, providerNames: providerNames
+        )
+        let addedAliases = preserved.count > updated.count
+        updated = preserved
+        if let id = deletedContactID, let name = mutation.before.namesByID[id] {
             let key = DoctorActivityResolver.identityKey(name)
-            let aliasesForKey = updated.filter { $0.contactID == nil && $0.identityKey == key }
-            let date = min(aliasesForKey.map(\.markedInactiveAt).min() ?? inactiveSince, inactiveSince)
-            updated.removeAll { $0.contactID == nil && $0.identityKey == key }
-            updated.append(InactiveDoctorEntry(contactID: nil, identityKey: key,
-                                               displayName: name, markedInactiveAt: date))
+            if !key.isEmpty {
+                let inactiveDate = before.markedInactiveAt(forProvider: name) ?? date
+                updated.removeAll { $0.contactID == id }
+                if !updated.contains(where: {
+                    $0.contactID == nil && $0.identityKey == key && $0.markedInactiveAt <= inactiveDate
+                }) {
+                    updated.append(InactiveDoctorEntry(contactID: nil, identityKey: key,
+                                                       displayName: name, markedInactiveAt: inactiveDate))
+                }
+            }
         }
         replace(updated)
-        return !aliases.isEmpty
+        return addedAliases
     }
 
     func reconcile(contacts: [DoctorContact]) {
         let ids = Set(contacts.map(\.id))
         let byKey = Dictionary(grouping: contacts) { DoctorActivityResolver.identityKey($0.name) }
         replace(entries.map { entry in
+            if entry.blocksBackfill == true { return entry }
             if let id = entry.contactID, ids.contains(id) { return entry }
             guard let matches = byKey[entry.identityKey], matches.count == 1, let contact = matches.first else { return entry }
             var rebound = entry

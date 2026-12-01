@@ -181,10 +181,16 @@ enum DoctorCaseReassignmentService {
                 createdAt: now,
                 updatedAt: now
             )
-            context.insert(contact)
             createdContacts.append(contact)
             contactsByDoctorKey[key, default: []].append(contact)
         }
+
+        let activityStore = DoctorActivityStore.shared
+        let contactMutation = createdContacts.isEmpty ? nil : try activityStore.captureContactMutation(
+            contacts: contacts, in: context, cdlRows: allCases
+        )
+
+        for contact in createdContacts { context.insert(contact) }
 
         var moves: [(
             row: CDLCaseLog,
@@ -245,6 +251,9 @@ enum DoctorCaseReassignmentService {
             throw DoctorCaseReassignmentError.syncQueueUnavailable(blockedCount: moves.count)
         }
 
+        if let contactMutation {
+            activityStore.preserveContactMutation(contactMutation, contacts: contacts + createdContacts)
+        }
         for move in moves {
             auditLogger(move.row, move.oldDoctor, move.newDoctor)
         }

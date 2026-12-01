@@ -108,9 +108,9 @@ enum DoctorContactDedupeService {
         guard activity.isInactive(primary) == activity.isInactive(duplicate) else {
             throw MergeError.differentActivityStatus
         }
-        let duplicateInactiveSince = activity.markedInactiveAt(for: duplicate)
+        let mutation = try activityStore.captureContactMutation(contacts: contacts, in: context)
         let duplicateID = duplicate.id
-        let duplicateName = duplicate.name
+        let remaining = contacts.filter { $0.id != duplicateID }
         let logs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
         let mergedTo = mergeEmailLists(primary.emailTo, duplicate.emailTo)
         let mergedCC = mergeEmailLists(primary.emailCC, duplicate.emailCC)
@@ -138,10 +138,9 @@ enum DoctorContactDedupeService {
             context.rollback()
             throw error
         }
-        if let duplicateInactiveSince {
-            activityStore.mergeInactiveContact(id: duplicateID, name: duplicateName,
-                                               inactiveSince: duplicateInactiveSince, into: primary)
-        }
+        activityStore.preserveContactMutation(
+            mutation, contacts: remaining, rekeys: [duplicateID: primary.id]
+        )
     }
 
     private static func orderedPair(_ lhs: DoctorContact, _ rhs: DoctorContact) -> (primary: DoctorContact, duplicate: DoctorContact) {

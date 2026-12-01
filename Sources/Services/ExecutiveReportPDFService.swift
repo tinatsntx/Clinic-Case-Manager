@@ -77,7 +77,7 @@ enum ExecutiveReportPDFService {
         let highlights = buildHighlights(
             current: current,
             previous: previous,
-            topProvider: providerRows.visible.first { $0.cdlCreated > 0 }
+            providerRows: providerRows
         )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
@@ -87,6 +87,9 @@ enum ExecutiveReportPDFService {
         lines.append("Performance Highlights")
         for line in highlights {
             lines.append("- \(line)")
+        }
+        if let footnote = inactiveProviderFootnote(providerRows.hidden) {
+            lines.append("- \(footnote)")
         }
         lines.append("- In-House Lab received \(labSnapshot.receivedCount) items and completed \(labSnapshot.completedCount), with \(labSnapshot.openQueueCount) still open.")
         lines.append("- Combined operations closed \(combinedSnapshot.totalCompleted) items and carry \(combinedSnapshot.totalOpenQueue) open work items.")
@@ -128,7 +131,7 @@ enum ExecutiveReportPDFService {
         let highlights = buildHighlights(
             current: current,
             previous: previous,
-            topProvider: providerRows.visible.first { $0.cdlCreated > 0 }
+            providerRows: providerRows
         )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
@@ -595,7 +598,10 @@ enum ExecutiveReportPDFService {
         }
     }
 
-    private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderOperationalRow?) -> [String] {
+    private static func buildHighlights(
+        current: Snapshot, previous: Snapshot,
+        providerRows: (visible: [ProviderOperationalRow], hidden: [ProviderOperationalRow])
+    ) -> [String] {
         var lines: [String] = []
         let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
         let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
@@ -612,10 +618,14 @@ enum ExecutiveReportPDFService {
             lines.append("Late returns totaled \(current.lateReturnCount) cases (\(percentString(ratio(current.lateReturnCount, of: max(current.onTimeSamples, 1)))) of timed returns).")
         }
         lines.append("Digital workflow mix is \(percentString(digitalMix)) (\(current.digitalCreatedCount) of \(current.createdCount) created cases).")
-        if let topProvider {
+        if let topProvider = providerRows.visible.first(where: { $0.cdlCreated > 0 }) {
             let patientIDWord = topProvider.cdlPatients == 1 ? "patient ID" : "patient IDs"
             let gapWord = topProvider.cdlUnresolvedPatientCases == 1 ? "ID gap" : "ID gaps"
             lines.append("Top CDL volume provider: \(topProvider.doctorName) (\(topProvider.cdlPatients) distinct \(patientIDWord), \(topProvider.cdlUnresolvedPatientCases) \(gapWord), \(topProvider.cdlCreated) CDL In, \(topProvider.reworkCount) rework, \(topProvider.cdlCompleted) CDL completed).")
+        } else if providerRows.visible.isEmpty && !providerRows.hidden.isEmpty {
+            lines.append("All provider activity in this reporting window is included in clinic totals under inactive doctors.")
+        } else if providerRows.hidden.contains(where: { $0.cdlCreated > 0 }) {
+            lines.append("All CDL In provider activity in this reporting window is included in clinic totals under inactive doctors.")
         } else {
             lines.append("No CDL In provider activity was recorded in this reporting window.")
         }

@@ -88,7 +88,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/db/postgres.ts`, `sync-backend/tests/{bulkArchivePostgres.live.test,webSyncCiVersionMatrix.test}.ts`, `scripts/web-sync-ci-version-matrix.cjs`, `docs/web-sync/{data-contract-v1,device-owned-records-sync-contracts,release-compatibility-and-rollback}.md`, `docs/lanes/backend.md` | Backend lane: Codex (gpt-6.2-astra), BE-29b round 3 admission retries and issued-session rollback probes | 2026-11-30T23:20:15Z | 2026-11-30T23:45:42Z (completed locally in a3dc2547) |
 | `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 read-only earlier phone history | 2026-11-30T23:37:04Z | 2026-11-30T23:46:57Z (released after local commit 65073a1f) |
 
-| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 round 2 earlier history review fixes | 2026-11-30T23:54:49Z | claimed |
+| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 round 2 earlier history review fixes | 2026-11-30T23:54:49Z | 2026-12-01T00:02:17Z (released after local commit 3a8e97e7) |
 
 ## Migration numbers
 

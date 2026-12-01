@@ -1860,3 +1860,15 @@ version-checked atomically on both backends: a web commit at v8 survives a phone
 - Implement the **BE-31 backend bundle** first. It is server-side containment for build 677, which is what's actually installed.
 - In parallel, revise A0's slice text for findings 2, 3, 5 and 6 before any phone code is written.
 - Release B carries finding 1 and the round-3 B items.
+
+### 17.1 BE-31 review outcome (2026-12-01)
+
+- **High: doctor-contact authority feed.** Build 677 reads `GET /v1/doctor-contacts` with no marker check and can
+  remove or replace doctor contacts that exist only on the phone. Production `7ce4d0bd` has no such route.
+  **Fixed:** the new `DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED` setting, default off, keeps `GET`, `PUT` and `DELETE`
+  at 404 even when `DOCTOR_CONTACT_SYNC_ENABLED` is on.
+- **Medium: the freeze is environment-only.** §7.2 asked for an audited admin endpoint. **Owner decision:** accept the
+  environment-only freeze for now.
+  - Production runs one Render instance, and a settings change restarts it in about a minute.
+  - The runbook describes the restart and drain step.
+  - An audited freeze endpoint is queued as BE-31e. Build it before a second instance or a second phone is added.

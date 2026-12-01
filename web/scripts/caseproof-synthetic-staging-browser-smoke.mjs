@@ -757,6 +757,77 @@ async function waitForEnabled(locator) {
   throw new Error("Browser control did not become enabled.");
 }
 
+async function indexedDBInventory(page) {
+  return page.evaluate(async () => {
+    // Case and draft records contain plain data. Preserve undefined and array
+    // holes, and fail on unsupported types so a write cannot go undetected.
+    function encode(value) {
+      if (value === null) return null;
+      if (value === undefined) return ["undefined"];
+      if (typeof value === "number") return ["number", Object.is(value, -0) ? "-0" : String(value)];
+      if (typeof value === "string" || typeof value === "boolean") return value;
+      if (Array.isArray(value)) return ["array", value.length, Object.entries(value).map(([key, item]) => [key, encode(item)])];
+      if (Object.getPrototypeOf(value) === Object.prototype) {
+        return ["object", Object.keys(value).sort().map((key) => [key, encode(value[key])])];
+      }
+      throw new Error("IndexedDB inventory encountered an unsupported record value.");
+    }
+
+    const databases = (await indexedDB.databases()).map(({ name }) => name).sort();
+    const inventory = [];
+    for (const name of databases) {
+      const database = await new Promise((resolveOpen, reject) => {
+        const request = indexedDB.open(name);
+        // A database may disappear between enumeration and open. Abort the
+        // upgrade to avoid recreating it.
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolveOpen(request.result);
+      });
+      try {
+        const storeNames = Array.from(database.objectStoreNames).sort();
+        const stores = [];
+        if (storeNames.length > 0) {
+          const transaction = database.transaction(storeNames, "readonly");
+          const done = new Promise((resolveRead, reject) => {
+            transaction.oncomplete = resolveRead;
+            transaction.onabort = () => reject(transaction.error);
+          });
+          const reads = storeNames.map((storeName) => new Promise((resolveStore, reject) => {
+            const request = transaction.objectStore(storeName).openCursor();
+            const records = [];
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) {
+                resolveStore(records);
+                return;
+              }
+              try {
+                records.push([encode(cursor.primaryKey), encode(cursor.value)]);
+                cursor.continue();
+              } catch (error) {
+                reject(error);
+              }
+            };
+          }));
+          const [recordsByStore] = await Promise.all([Promise.all(reads), done]);
+          for (const [index, records] of recordsByStore.entries()) {
+            const bytes = new TextEncoder().encode(JSON.stringify(records));
+            const digest = await crypto.subtle.digest("SHA-256", bytes);
+            const contentHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+            stores.push({ name: storeNames[index], count: records.length, contentHash });
+          }
+        }
+        inventory.push({ name, version: database.version, stores });
+      } finally {
+        database.close();
+      }
+    }
+    return inventory;
+  });
+}
+
 async function runNavigationOnlyAction(
   page,
   action,
@@ -782,6 +853,7 @@ async function runNavigationOnlyAction(
     localStorage: Object.fromEntries(Object.entries(localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
+  const indexedDBBefore = await indexedDBInventory(page);
   page.on("request", recordMutation);
   try {
     if (diagnosticStage && diagnosticPrefix) {
@@ -811,6 +883,7 @@ async function runNavigationOnlyAction(
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   assert.deepEqual(mutationRequests, [], `${assertionLabel} attempted a mutation request.`);
+  assert.deepEqual(await indexedDBInventory(page), indexedDBBefore, `${assertionLabel} changed IndexedDB.`);
   if (expectedPathname !== null) {
     assert.equal(
       after.url,

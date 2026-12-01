@@ -4,7 +4,7 @@ import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { useAuth } from "../auth/AuthContext";
 import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
-import { clinicDateTimeInput, clinicDayKey, instantForClinicDay, instantFromClinicDateTime } from "../domain/clinicTime";
+import { CLINIC_TIME_ZONE, clinicDateTimeInput, clinicDayKey, instantForClinicDay, instantFromClinicDateTime } from "../domain/clinicTime";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
 import { caseDraftKey, type CaseDraft, type CaseDraftStore } from "../offline/caseDraftStore";
@@ -81,8 +81,9 @@ function normalizedFormRecord(record: CDLCaseRecord): CDLCaseRecord {
   };
 }
 
-function formatWarningDate(date: Date): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+// Feasibility dates are clinic days (Chicago midnight), so show them on the clinic calendar.
+export function formatWarningDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: CLINIC_TIME_ZONE }).format(date);
 }
 
 function followUpFieldsChanged(

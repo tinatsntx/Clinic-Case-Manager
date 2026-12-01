@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -61,13 +62,53 @@ final class DoctorActivityStoreTests: XCTestCase {
 
             let oldName = linked.name
             linked.name = "Dr Ari Meadow"
-            store.updateName(contactID: linked.id, newName: linked.name, previousName: oldName,
-                             inactiveSince: inactiveDate, keepPreviousName: true, contacts: [linked])
+            store.updateName(contact: linked, previousName: oldName, inactiveSince: inactiveDate,
+                             providers: [oldName], contactNamesBefore: [oldName], contacts: [linked])
             let recreated = DoctorContact(name: oldName, emailTo: "")
             let activity = store.resolver(contacts: [linked, recreated])
             XCTAssertTrue(activity.isInactive(recreated))
             XCTAssertTrue(activity.isInactive(linked))
             XCTAssertTrue(store.entries.contains { $0.contactID == nil && $0.displayName == oldName })
+        }
+    }
+
+    func testLocalEditorRenameKeepsEveryNewlyExposedInactiveProviderSpelling() throws {
+        try withDefaults { defaults in
+            let store = DoctorActivityStore(defaults: defaults)
+            let container = try ModelContainer(for: CDLCaseLog.self, DoctorContact.self,
+                                               configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            let context = ModelContext(container)
+            let clinicState = WebCDLSyncStateStore(defaults: defaults, key: "synthetic-clinic")
+            let clinic = ClinicSettingsCache(currentStore: { clinicState })
+            let doctor = DoctorContact(name: "Dr Flora Quill", emailTo: "")
+            let contacts = [doctor]
+            let namesBefore = contacts.map(\.name)
+            let original = DoctorContactEditorDraft(doctor)
+            context.insert(doctor)
+            for name in ["Quill", "Flora Q Quill", "Dr Cedar Vale"] {
+                context.insert(CDLCaseLog(direction: "Outgoing", status: "completed", provider: name,
+                                          patientId: "FICTIONAL, F7501", caseType: "Crown"))
+            }
+            try context.save()
+            let providers = try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider)
+            store.setInactive(true, contact: doctor, contacts: contacts, at: inactiveDate)
+
+            var renamed = original
+            renamed.name = "Dr Flora Moon"
+            XCTAssertTrue(renamed.apply(to: doctor, opened: original).isEmpty)
+            try context.save()
+            XCTAssertTrue(store.updateName(
+                contact: doctor, previousName: original.name, inactiveSince: inactiveDate,
+                providers: providers, contactNamesBefore: namesBefore, contacts: contacts
+            ))
+            let aliases = store.entries.filter { $0.contactID == nil }
+            XCTAssertEqual(Set(aliases.map(\.displayName)), ["Quill", "Flora Q Quill"])
+            XCTAssertEqual(Set(aliases.map(\.markedInactiveAt)), [inactiveDate])
+            XCTAssertEqual(DoctorContactSyncService.backfillFromCases(in: context, clinic: clinic), 3)
+            let backfilled = try context.fetch(FetchDescriptor<DoctorContact>())
+            let resolver = store.resolver(contacts: backfilled)
+            XCTAssertEqual(Set(backfilled.filter(resolver.isInactive).map(\.name)),
+                           ["Dr Flora Moon", "Quill", "Flora Q Quill"])
         }
     }
 
@@ -80,8 +121,8 @@ final class DoctorActivityStoreTests: XCTestCase {
             store.setInactive(true, contact: renamed, contacts: contacts, at: inactiveDate)
             let oldName = renamed.name
             renamed.name = "Dr Quinn Wren"
-            store.updateName(contactID: renamed.id, newName: renamed.name, previousName: oldName,
-                             inactiveSince: inactiveDate, keepPreviousName: false, contacts: contacts)
+            store.updateName(contact: renamed, previousName: oldName, inactiveSince: inactiveDate,
+                             providers: [], contactNamesBefore: [oldName, other.name], contacts: contacts)
             let activity = store.resolver(contacts: contacts)
             XCTAssertTrue(activity.isInactive(renamed))
             XCTAssertTrue(activity.isInactive(other))

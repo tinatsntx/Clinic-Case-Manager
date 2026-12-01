@@ -269,7 +269,7 @@ enum ClinicSettingsSyncService {
         var resolvedEntry: WebCDLDeviceRecordSyncState.Entry?
         var orphanedPanColorName: String? = nil
         var panColorRename: (oldName: String, otherContacts: [DoctorContact])?
-        var activityRename: (oldName: String, inactiveSince: Date, providers: [String])?
+        var activityRename: (inactiveSince: Date, providers: [String], contactNamesBefore: [String])?
         switch choice {
         case .useClinicValues:
             guard clinic.canUseClinicValues(doctor), let data = doctor.clinicAuthorityValues else { return }
@@ -292,7 +292,8 @@ enum ClinicSettingsSyncService {
                 let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
                 panColorRename = (doctor.name, contacts.filter { $0.id != doctor.id })
                 if let inactiveSince = DoctorActivityStore.shared.resolver(contacts: contacts).markedInactiveAt(for: doctor) {
-                    activityRename = (doctor.name, inactiveSince, try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider))
+                    let providers = try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider)
+                    activityRename = (inactiveSince, providers, contacts.map(\.name))
                 }
             }
             item.apply(to: doctor, preservingLegacyFields: stillOmitted)
@@ -327,13 +328,11 @@ enum ClinicSettingsSyncService {
 
         if let rename = panColorRename {
             if let activityRename {
-                let keepPreviousName = DoctorContactSyncService.wouldBackfillName(
-                    activityRename.oldName, providers: activityRename.providers, contacts: rename.otherContacts + [doctor]
+                DoctorActivityStore.shared.updateName(
+                    contact: doctor, previousName: rename.oldName, inactiveSince: activityRename.inactiveSince,
+                    providers: activityRename.providers, contactNamesBefore: activityRename.contactNamesBefore,
+                    contacts: rename.otherContacts + [doctor]
                 )
-                DoctorActivityStore.shared.updateName(contactID: doctor.id, newName: doctor.name,
-                                                      previousName: activityRename.oldName, inactiveSince: activityRename.inactiveSince,
-                                                      keepPreviousName: keepPreviousName,
-                                                      contacts: rename.otherContacts + [doctor])
             }
             LabSettingsService.shared.movePanColorMapping(
                 from: rename.oldName, to: doctor.name, alongside: rename.otherContacts
@@ -562,6 +561,7 @@ private struct ClinicDoctorContactReconciler {
         // Persist any unrelated pending work before the reconciliation transaction.
         if context.hasChanges { try context.save() }
         let existing = try context.fetch(FetchDescriptor<DoctorContact>())
+        let contactNamesBefore = existing.map(\.name)
         let activity = DoctorActivityStore.shared.resolver(contacts: existing)
         let previousNames = existing.filter { $0.clinicAuthorityScope == scope }.map {
             (id: $0.id, name: $0.name, inactiveSince: activity.markedInactiveAt(for: $0))
@@ -653,10 +653,10 @@ private struct ClinicDoctorContactReconciler {
             guard let doctor = contacts[id], !doctor.isPendingClinicRemoval, doctor.name != oldName else { continue }
             LabSettingsService.shared.movePanColorMapping(from: oldName, to: doctor.name, alongside: reconciled)
             if let inactiveSince {
-                let keepPreviousName = DoctorContactSyncService.wouldBackfillName(oldName, providers: providers, contacts: reconciled)
-                DoctorActivityStore.shared.updateName(contactID: id, newName: doctor.name, previousName: oldName,
-                                                      inactiveSince: inactiveSince, keepPreviousName: keepPreviousName,
-                                                      contacts: reconciled)
+                DoctorActivityStore.shared.updateName(
+                    contact: doctor, previousName: oldName, inactiveSince: inactiveSince,
+                    providers: providers, contactNamesBefore: contactNamesBefore, contacts: reconciled
+                )
             }
         }
         for rekey in activityRekeys {

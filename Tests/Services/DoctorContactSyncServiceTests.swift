@@ -19,10 +19,6 @@ final class DoctorContactSyncServiceTests: XCTestCase {
         XCTAssertTrue(DoctorContactSyncService.historyRecreatedByRemoving(
             existing, providers: [unrelatedName], contacts: [existing]
         ).isEmpty)
-
-        let renamed = DoctorContact(name: "Dr Flora Moon", emailTo: "")
-        XCTAssertTrue(DoctorContactSyncService.wouldBackfillName(existing.name, providers: providers, contacts: [renamed]))
-        XCTAssertFalse(DoctorContactSyncService.wouldBackfillName(existing.name, providers: providers, contacts: [twin]))
     }
 
     func testKeptInactiveContactStopsBackfillAndDeletedIdentityCatchesLaterHistory() throws {

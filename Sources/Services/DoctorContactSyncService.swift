@@ -10,7 +10,7 @@ enum DoctorContactSyncService {
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
 
             // Kept inactive contacts participate in routing just like active contacts.
-            let candidates = backfillCandidates(providers: rows.map(\.provider), contacts: contacts)
+            let candidates = backfillCandidates(providers: rows.map(\.provider), contactNames: contacts.map(\.name))
             for candidate in candidates {
                 context.insert(DoctorContact(
                     name: candidate.name, emailTo: "", sendDailyReport: true, preferredTimezone: "America/Chicago"
@@ -32,21 +32,24 @@ enum DoctorContactSyncService {
     static func historyRecreatedByRemoving(
         _ contact: DoctorContact, providers: [String], contacts: [DoctorContact]
     ) -> [BackfillCandidate] {
-        let existing = Set(backfillCandidates(providers: providers, contacts: contacts).map {
+        newlyExposedBackfillCandidates(
+            providers: providers, before: contacts.map(\.name),
+            after: contacts.filter { $0.id != contact.id }.map(\.name)
+        )
+    }
+
+    static func newlyExposedBackfillCandidates(
+        providers: [String], before: [String], after: [String]
+    ) -> [BackfillCandidate] {
+        let existing = Set(backfillCandidates(providers: providers, contactNames: before).map {
             DoctorActivityResolver.identityKey($0.name)
         })
-        return backfillCandidates(providers: providers, contacts: contacts.filter { $0.id != contact.id })
+        return backfillCandidates(providers: providers, contactNames: after)
             .filter { !existing.contains(DoctorActivityResolver.identityKey($0.name)) }
     }
 
-    static func wouldBackfillName(_ name: String, providers: [String], contacts: [DoctorContact]) -> Bool {
-        let key = DoctorActivityResolver.identityKey(name)
-        let spellings = providers.filter { DoctorActivityResolver.identityKey($0) == key }
-        return !backfillCandidates(providers: spellings, contacts: contacts).isEmpty
-    }
-
-    static func backfillCandidates(providers: [String], contacts: [DoctorContact]) -> [BackfillCandidate] {
-        let existing = Set(contacts.map { DoctorActivityResolver.identityKey($0.name) })
+    static func backfillCandidates(providers: [String], contactNames: [String]) -> [BackfillCandidate] {
+        let existing = Set(contactNames.map(DoctorActivityResolver.identityKey))
         let ignored: Set<String> = [
             "",
             "-",
@@ -74,9 +77,7 @@ enum DoctorContactSyncService {
 
         return names.values.filter { candidate in
             // An exact placeholder would take cases away from their current report route.
-            !contacts.contains {
-                DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: contacts)
-            }
+            DoctorDailyReportService.routedDoctorIdentityKey(providerName: candidate.name, doctorNames: contactNames) == nil
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }

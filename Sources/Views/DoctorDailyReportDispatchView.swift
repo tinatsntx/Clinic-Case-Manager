@@ -210,7 +210,8 @@ struct DoctorDailyReportDispatchView: View {
                             cases: rows,
                             labWorkLogs: labRows,
                             reportDate: reportDate,
-                            allDoctors: doctors
+                            allDoctors: doctors,
+                            isInactiveProvider: activity.isInactive(providerName:)
                         )
                         return snapshot.hasAnyCases ? snapshot : nil
                     }
@@ -224,7 +225,8 @@ struct DoctorDailyReportDispatchView: View {
             logs: logs,
             reportDate: reportDate,
             resendOverride: resendAnyway,
-            isInactive: activity.isInactive
+            isInactive: activity.isInactive,
+            isInactiveProvider: activity.isInactive(providerName:)
         )
 
         let alreadySentDoctorIDs = Set(

@@ -213,14 +213,18 @@ enum DoctorDailyReportService {
         logs: [DoctorDailyReportLog],
         reportDate: Date,
         resendOverride: Bool,
-        isInactive: (DoctorContact) -> Bool
+        isInactive: (DoctorContact) -> Bool,
+        isInactiveProvider: (String) -> Bool
     ) -> [DoctorDailyReportSnapshot] {
         let snapshots = doctors
             .filter {
                 shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride,
                            isInactive: isInactive)
             }
-            .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate, allDoctors: doctors) }
+            .map {
+                buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate,
+                              allDoctors: doctors, isInactiveProvider: isInactiveProvider)
+            }
             .filter(\.hasAnyCases)
         return dedupedSnapshots(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
@@ -233,7 +237,8 @@ enum DoctorDailyReportService {
         logs: [DoctorDailyReportLog],
         reportDate: Date,
         resendOverride: Bool,
-        isInactive: (DoctorContact) -> Bool
+        isInactive: (DoctorContact) -> Bool,
+        isInactiveProvider: (String) -> Bool
     ) -> ConsolidatedDoctorDailyReport? {
         let snapshots = buildSendableSnapshots(
             doctors: doctors,
@@ -242,7 +247,8 @@ enum DoctorDailyReportService {
             logs: logs,
             reportDate: reportDate,
             resendOverride: resendOverride,
-            isInactive: isInactive
+            isInactive: isInactive,
+            isInactiveProvider: isInactiveProvider
         )
         return buildConsolidatedReport(snapshots: snapshots, reportDate: reportDate)
     }
@@ -321,7 +327,8 @@ enum DoctorDailyReportService {
         cases: [CDLCaseLog],
         labWorkLogs: [LabWorkLog] = [],
         reportDate: Date,
-        allDoctors: [DoctorContact] = []
+        allDoctors: [DoctorContact] = [],
+        isInactiveProvider: (String) -> Bool
     ) -> DoctorDailyReportSnapshot {
         let timeZone = doctor.preferredTimeZoneValue
         let interval = dayInterval(for: reportDate, timeZone: timeZone)
@@ -329,7 +336,8 @@ enum DoctorDailyReportService {
         let comparisonDoctors = allDoctors.isEmpty ? [doctor] : allDoctors
 
         let doctorCases = deduped(cases.filter {
-            caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors)
+            caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors) &&
+                !isInactiveProvider($0.provider)
         })
         let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
 
@@ -499,26 +507,24 @@ enum DoctorDailyReportService {
     }
 
     static func caseMatchesDoctor(providerName: String, doctor: DoctorContact, allDoctors: [DoctorContact]) -> Bool {
-        let comparisonDoctors = allDoctors.isEmpty ? [doctor] : allDoctors
-        let currentScore = doctorMatchScore(doctor.name, providerName)
-        guard currentScore > 0 else { return false }
+        guard doctorMatchScore(doctor.name, providerName) > 0 else { return false }
+        let names = allDoctors.isEmpty ? [doctor.name] : allDoctors.map(\.name)
+        return routedDoctorIdentityKey(providerName: providerName, doctorNames: names) == doctorIdentityKey(doctor.name)
+    }
 
-        let scoredDoctors = comparisonDoctors.compactMap { candidate -> (String, Int)? in
-            let score = doctorMatchScore(candidate.name, providerName)
-            guard score > 0 else { return nil }
-            return (doctorIdentityKey(candidate.name), score)
+    static func routedDoctorIdentityKey(providerName: String, doctorNames: [String]) -> String? {
+        var bestScore = 0
+        var bestKeys: Set<String> = []
+        for name in doctorNames {
+            let score = doctorMatchScore(name, providerName)
+            guard score > 0, score >= bestScore else { continue }
+            if score > bestScore {
+                bestScore = score
+                bestKeys.removeAll()
+            }
+            bestKeys.insert(doctorIdentityKey(name))
         }
-
-        guard let bestScore = scoredDoctors.map({ $0.1 }).max() else { return false }
-        guard currentScore == bestScore else { return false }
-
-        let bestKeys = Set(
-            scoredDoctors
-                .filter { $0.1 == bestScore }
-                .map { $0.0 }
-        )
-
-        return bestKeys.count == 1 && bestKeys.contains(doctorIdentityKey(doctor.name))
+        return bestKeys.count == 1 ? bestKeys.first : nil
     }
 
     static func doctorMatchScore(_ lhs: String, _ rhs: String) -> Int {

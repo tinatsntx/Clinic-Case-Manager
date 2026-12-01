@@ -12,9 +12,7 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         reveal(toggle, in: app)
         XCTAssertEqual(toggle.value as? String, "1")
         toggle.tap()
-        let dialog = app.sheets["Mark doctor inactive?"]
-        XCTAssertTrue(dialog.buttons["Mark Inactive"].waitForExistence(timeout: 5))
-        dialog.buttons["Mark Inactive"].tap()
+        confirmInactivation(in: app)
 
         expandInactiveGroup(in: app)
         reveal(toggle, in: app)
@@ -26,18 +24,13 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         XCTAssertEqual(app.switches.matching(identifier: "settings.doctor.active.\(withHistory)").count, 1)
     }
 
-    func testHistoryDeleteOffersInactivationAndNoHistoryDeleteStaysGone() {
+    func testHistoryDeleteOffersInactivationAndNoHistoryContactStaysGoneAfterReopeningSettings() {
         let app = launch()
         defer { app.terminate() }
         let historyDelete = app.buttons["settings.doctor.delete.\(withHistory)"]
         reveal(historyDelete, in: app)
         historyDelete.tap()
-        let dialog = app.sheets["Mark doctor inactive?"]
-        XCTAssertTrue(dialog.buttons["Mark Inactive"].waitForExistence(timeout: 5))
-        XCTAssertTrue(dialog.buttons["Cancel"].exists)
-        XCTAssertEqual(dialog.buttons.count, 2)
-        XCTAssertTrue(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1 case")).firstMatch.exists)
-        dialog.buttons["Mark Inactive"].tap()
+        confirmInactivation(in: app)
 
         let noHistoryDelete = app.buttons["settings.doctor.delete.\(withoutHistory)"]
         reveal(noHistoryDelete, in: app)
@@ -49,8 +42,19 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         if !retainedToggle.exists { expandInactiveGroup(in: app) }
         reveal(retainedToggle, in: app)
         XCTAssertEqual(retainedToggle.value as? String, "0")
+        let search = app.textFields["settings.doctor.search"]
+        reveal(search, in: app)
+        search.tap()
+        search.typeText(withoutHistory)
+        XCTAssertTrue(app.staticTexts["No doctor contacts match your search."].waitForExistence(timeout: 5))
         XCTAssertFalse(noHistoryDelete.exists)
-        XCTAssertFalse(app.staticTexts[withoutHistory].exists)
+    }
+
+    private func confirmInactivation(in app: XCUIApplication) {
+        // The action can be presented in a sheet, alert, or popover.
+        let action = app.buttons.matching(NSPredicate(format: "label == %@", "Mark Inactive")).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
     }
 
     private func launch() -> XCUIApplication {

@@ -490,23 +490,21 @@ struct DailySummaryView: View {
             ReportValueRow(title: "New reworks", value: "\(reworks)")
         }
         ReportGroup(title: "Doctor workload", symbol: "stethoscope") {
-            let activity = activityResolver
-            let visibleRows = snapshot.doctorRows.filter { !activity.isHidden(providerName: $0.doctorName, periodStart: day) }
-            if visibleRows.isEmpty {
-                Text("No doctor activity matched the current daily filter.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(visibleRows) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.doctorName)
-                            .font(.headline)
-                        Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
-                            .font(.caption)
-                        Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+            let workload = OperationalReportingService.dailyDoctorWorkload(snapshot, doctorActivity: activityResolver)
+            ForEach(workload.visible) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.doctorName)
+                        .font(.headline)
+                    Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
+                        .font(.caption)
+                    Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
+            }
+            if let message = workload.message {
+                Text(message)
+                    .foregroundStyle(.secondary)
             }
         }
         labTimingSection

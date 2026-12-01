@@ -299,13 +299,21 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(legacy.clinicAuthorityVersion, 1)
     }
 
-    func testLegacyPushedFieldMismatchCanUseLatestClinicValuesOffline() async throws {
+    func testUsingClinicValuesOfflineRenamesContactAndKeepsInactiveSurnameHistory() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
+        let activity = DoctorActivityStore.shared
+        let originalActivity = activity.entries
+        defer { activity.replace(originalActivity) }
+        activity.replace([])
+        let inactiveSince = Date(timeIntervalSince1970: 1_790_000_000)
         let legacy = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "legacy@example.test", emailCC: "one@example.test")
         fixture.context.insert(legacy)
+        fixture.context.insert(CDLCaseLog(direction: "Outgoing", status: "completed", provider: "Alpha",
+                                          patientId: "TEST, F0001", caseType: "Crown"))
+        activity.setInactive(true, contact: legacy, contacts: [legacy], at: inactiveSince)
         let server = item(alpha, name: "Synthetic Alpha", version: 1)
-        let updated = item(alpha, name: "Synthetic Alpha Updated", version: 2)
+        let updated = item(alpha, name: "Synthetic Birch", version: 2)
         let http = FakeWebCDLSyncHTTPClient(responses: [
             (404, "{}"), page("snapshot", items: [server]), page("history", items: [server]),
             page("delta", items: [updated])
@@ -329,8 +337,11 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
 
         try ClinicSettingsSyncService.resolveContactReview(.useClinicValues, for: held, clinic: clinic, in: offlineContext)
 
-        XCTAssertEqual(held.name, "Synthetic Alpha Updated")
+        XCTAssertEqual(held.name, "Synthetic Birch")
         XCTAssertEqual(held.emailTo, "")
+        let surname = try XCTUnwrap(activity.entries.first { $0.contactID == nil && $0.displayName == "Alpha" })
+        XCTAssertEqual(surname.markedInactiveAt, inactiveSince)
+        XCTAssertTrue(activity.resolver(contacts: [held]).isInactive(held))
         XCTAssertEqual(held.practice, "Synthetic Practice")
         XCTAssertEqual(held.clinicAuthorityVersion, 2)
         XCTAssertEqual(held.clinicAuthorityFingerprint, fingerprint)
@@ -905,7 +916,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(queries(http), [nil, "since=initial", "since=before-outage", nil, "since=restored", "since=restored-delta"])
     }
 
-    func testClinicRenameMovesOldMappingUnderManagedName() async throws {
+    func testClinicFeedRenameMovesPanColorAndKeepsInactiveSurnameHistory() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let oldName = "Synthetic Former Lark"
@@ -937,9 +948,12 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         let clinic = ClinicSettingsCache(currentStore: { fixture.store })
         let initial = try fixture.contacts()
         XCTAssertEqual(lab.effectivePanColors(for: initial, clinic: clinic).map(\.panColorName), ["Green Pearl"])
-        activity.setInactive(true, contact: try XCTUnwrap(initial.first), contacts: initial, at: .distantPast)
+        let inactiveSince = Date(timeIntervalSince1970: 1_790_000_000)
+        activity.setInactive(true, contact: try XCTUnwrap(initial.first), contacts: initial, at: inactiveSince)
         fixture.context.insert(CDLCaseLog(direction: "Outgoing", status: "completed", provider: oldName,
                                           patientId: "TEST, F0001", caseType: "Crown"))
+        fixture.context.insert(CDLCaseLog(direction: "Outgoing", status: "completed", provider: "Lark",
+                                          patientId: "TEST, F0002", caseType: "Crown"))
         try fixture.context.save()
 
         await fixture.refresh(http)
@@ -949,7 +963,9 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(contacts.map(\.name), [newName])
         XCTAssertEqual(contacts.first?.clinicAuthorityVersion, 2)
         XCTAssertEqual(activity.entries.first { $0.contactID == alpha }?.displayName, newName)
-        XCTAssertTrue(activity.entries.contains { $0.contactID == nil && $0.displayName == oldName })
+        let aliases = activity.entries.filter { $0.contactID == nil }
+        XCTAssertEqual(Set(aliases.map(\.displayName)), [oldName, "Lark"])
+        XCTAssertEqual(Set(aliases.map(\.markedInactiveAt)), [inactiveSince])
         XCTAssertEqual(
             try fixture.store.deviceRecordStore.load()[.doctorContact, alpha.uuidString]?.acceptedBaseline?.syncVersion, 2
         )

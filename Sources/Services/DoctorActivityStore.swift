@@ -149,22 +149,40 @@ final class DoctorActivityStore: ObservableObject {
         replace(updated)
     }
 
-    func updateName(contactID: UUID, newName: String, previousName: String, inactiveSince: Date,
-                    keepPreviousName: Bool, contacts: [DoctorContact]) {
-        let newKey = DoctorActivityResolver.identityKey(newName)
+    @discardableResult
+    func updateName(
+        contact: DoctorContact, previousName: String, inactiveSince: Date,
+        providers: [String], contactNamesBefore: [String], contacts: [DoctorContact]
+    ) -> Bool {
+        let newKey = DoctorActivityResolver.identityKey(contact.name)
         let oldKey = DoctorActivityResolver.identityKey(previousName)
-        guard !newKey.isEmpty else { return }
-        var updated = entries.filter { $0.contactID != contactID }
-        updated.append(InactiveDoctorEntry(contactID: contactID, identityKey: newKey,
-                                           displayName: newName, markedInactiveAt: inactiveSince))
-        let previousGroupStillExists = contacts.contains {
-            $0.id != contactID && DoctorActivityResolver.identityKey($0.name) == oldKey
+        guard !newKey.isEmpty else { return false }
+        var updated = entries.filter { $0.contactID != contact.id }
+        updated.append(InactiveDoctorEntry(contactID: contact.id, identityKey: newKey,
+                                           displayName: contact.name, markedInactiveAt: inactiveSince))
+
+        var aliases: [String] = []
+        if oldKey != newKey && !oldKey.isEmpty {
+            aliases = DoctorContactSyncService.newlyExposedBackfillCandidates(
+                providers: providers, before: contactNamesBefore, after: contacts.map(\.name)
+            ).map(\.name).filter { name in
+                // Clinic sync can change several contacts in a batch. Keep names this identity previously routed.
+                DoctorDailyReportService.routedDoctorIdentityKey(providerName: name, doctorNames: contactNamesBefore) == oldKey
+            }
+            if contacts.contains(where: { $0.id != contact.id && DoctorActivityResolver.identityKey($0.name) == oldKey }) {
+                aliases.append(previousName)
+            }
         }
-        if oldKey != newKey && !oldKey.isEmpty && (keepPreviousName || previousGroupStillExists) {
-            updated.append(InactiveDoctorEntry(contactID: nil, identityKey: oldKey,
-                                               displayName: previousName, markedInactiveAt: inactiveSince))
+        for name in aliases {
+            let key = DoctorActivityResolver.identityKey(name)
+            let aliasesForKey = updated.filter { $0.contactID == nil && $0.identityKey == key }
+            let date = min(aliasesForKey.map(\.markedInactiveAt).min() ?? inactiveSince, inactiveSince)
+            updated.removeAll { $0.contactID == nil && $0.identityKey == key }
+            updated.append(InactiveDoctorEntry(contactID: nil, identityKey: key,
+                                               displayName: name, markedInactiveAt: date))
         }
         replace(updated)
+        return !aliases.isEmpty
     }
 
     func reconcile(contacts: [DoctorContact]) {

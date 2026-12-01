@@ -286,7 +286,9 @@ enum CasePhotoReportPlanner {
         doctorActivity: DoctorActivityResolver
     ) -> CasePhotoWaitingReason {
         if doctorActivity.isInactive(providerName: providerName) {
-            let contact = doctors.first { DoctorDailyReportService.doctorIdentityKey($0.name) == doctorKey }
+            let contact = doctors.first {
+                DoctorDailyReportService.doctorIdentityKey($0.name) == doctorKey && doctorActivity.isInactive($0)
+            }
             return .doctorInactive(doctorName: contact?.name ?? providerName)
         }
         guard let doctorKey else {

@@ -948,7 +948,8 @@ final class LabOperationalReportingTests: XCTestCase {
             doctor: doctor,
             cases: [cdlRow],
             labWorkLogs: [labRow],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.labReceivedToday.count, 1)

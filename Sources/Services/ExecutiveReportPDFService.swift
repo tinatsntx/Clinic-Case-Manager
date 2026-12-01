@@ -430,7 +430,8 @@ enum ExecutiveReportPDFService {
             let count = rows.reduce(0) { $0 + $1[keyPath: key] }
             return count > 0 ? "\(count) \(label)" : nil
         }.joined(separator: ", ")
-        return "Inactive doctors not listed: \(activity) (included in clinic totals). Workload and clinic totals use different counting rules."
+        return OperationalReportingService.inactiveDoctorFootnote(activity)
+            + " Workload and clinic totals use different counting rules."
     }
 
     private static func timestampForFilename(_ date: Date) -> String {

@@ -309,6 +309,38 @@ enum OperationalReportingService {
         )
     }
 
+    static func dailyDoctorWorkload(
+        _ snapshot: OperationalDailySnapshot, doctorActivity: DoctorActivityResolver
+    ) -> (visible: [DoctorOperationalRow], message: String?) {
+        let rows = snapshot.doctorRows
+        guard !rows.isEmpty else { return ([], "No doctor activity matched the current daily filter.") }
+
+        var visible: [DoctorOperationalRow] = []
+        var hidden: [DoctorOperationalRow] = []
+        for row in rows {
+            if doctorActivity.isHidden(providerName: row.doctorName, periodStart: snapshot.day) {
+                hidden.append(row)
+            } else {
+                visible.append(row)
+            }
+        }
+        guard !hidden.isEmpty else { return (visible, nil) }
+
+        let counts: [(KeyPath<DoctorOperationalRow, Int>, String)] = [
+            (\.cdlCount, "CDL"), (\.labCount, "lab"), (\.completedToday, "completed today"),
+            (\.openCount, "open"), (\.overdueCount, "overdue")
+        ]
+        let activity = counts.compactMap { key, label -> String? in
+            let count = hidden.reduce(0) { $0 + $1[keyPath: key] }
+            return count > 0 ? "\(count) \(label)" : nil
+        }.joined(separator: ", ")
+        return (visible, inactiveDoctorFootnote(activity))
+    }
+
+    static func inactiveDoctorFootnote(_ activity: String) -> String {
+        "Inactive doctors not listed: \(activity) (included in clinic totals)."
+    }
+
     static func buildDoctorLabSection(
         doctorName: String,
         reportDate: Date,

@@ -114,7 +114,8 @@ final class DoctorContactDedupeServiceTests: XCTestCase {
                 logs: [],
                 reportDate: reportDate,
                 resendOverride: false,
-                isInactive: { _ in false }
+                isInactive: { _ in false },
+                isInactiveProvider: { _ in false }
             )
             return report?.snapshots.flatMap { $0.atCDL.map(\.caseNumber) } ?? []
         }

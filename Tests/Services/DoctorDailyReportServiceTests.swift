@@ -20,7 +20,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         ]
         let snapshots = DoctorDailyReportService.buildSendableSnapshots(
             doctors: doctors, cases: cases, logs: [], reportDate: .now, resendOverride: true,
-            isInactive: activity.isInactive
+            isInactive: activity.isInactive,
+            isInactiveProvider: activity.isInactive(providerName:)
         )
         XCTAssertEqual(snapshots.map(\.doctor.id), [active.id])
         XCTAssertEqual(try XCTUnwrap(snapshots.first).atCDL.map(\.caseNumber), ["SYN-202"])
@@ -98,7 +99,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let snapshot = DoctorDailyReportService.buildSnapshot(
             doctor: doctor,
             cases: [received, receivedDuplicate, atCDL, late, otherDoctor],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.receivedToday.count, 1)
@@ -145,7 +147,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let snapshot = DoctorDailyReportService.buildSnapshot(
             doctor: doctor,
             cases: [completedCombo, openCombo],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.atCDL.first?.workSummary, CDLCaseClassificationService.dentureRPDComboCaseType)
@@ -183,7 +186,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let snapshot = DoctorDailyReportService.buildSnapshot(
             doctor: doctor,
             cases: [combo],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.receivedToday.count, 1)
@@ -230,7 +234,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let snapshot = DoctorDailyReportService.buildSnapshot(
             doctor: doctor,
             cases: [justBeforeDay, inDay],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.receivedToday.map(\.caseNumber), ["CN222222-1"])
@@ -256,7 +261,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let snapshot = DoctorDailyReportService.buildSnapshot(
             doctor: doctor,
             cases: [row],
-            reportDate: reportDate
+            reportDate: reportDate,
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.atCDL.first?.patientInfo, "SMITH, J1234")
@@ -290,7 +296,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             doctor: doctor,
             cases: [caseForTran],
             reportDate: reportDate,
-            allDoctors: [doctor]
+            allDoctors: [doctor],
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.atCDL.map(\.caseNumber), ["CN889906-1"])
@@ -316,7 +323,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             doctor: doctor,
             cases: [caseForTran],
             reportDate: reportDate,
-            allDoctors: [doctor]
+            allDoctors: [doctor],
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshot.atCDL.map(\.caseNumber), ["CN889906-1"])
@@ -370,7 +378,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             logs: [],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(created, 0)
@@ -471,7 +480,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             logs: [],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(snapshots.count, 1)
@@ -523,7 +533,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             logs: [],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(report?.bccRecipients, ["alpha@example.com", "shared@example.com", "beta@example.com"])
@@ -570,7 +581,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
                 logs: [],
                 reportDate: reportDate,
                 resendOverride: false,
-                isInactive: { _ in false }
+                isInactive: { _ in false },
+                isInactiveProvider: { _ in false }
             )
         )
 
@@ -642,7 +654,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             logs: [],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         let sendableSnapshots = DoctorDailyReportService.buildSendableSnapshots(
@@ -651,7 +664,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             logs: [],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
         let twoStep = DoctorDailyReportService.buildConsolidatedReport(
             snapshots: sendableSnapshots,

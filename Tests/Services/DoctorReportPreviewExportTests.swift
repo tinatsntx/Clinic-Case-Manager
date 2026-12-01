@@ -56,7 +56,8 @@ final class DoctorReportPreviewExportTests: XCTestCase {
                 logs: [],
                 reportDate: reportDate,
                 resendOverride: false,
-                isInactive: { _ in false }
+                isInactive: { _ in false },
+                isInactiveProvider: { _ in false }
             )
         )
         let plan = CasePhotoReportPlanner.plan(

@@ -138,10 +138,10 @@ struct DoctorContactEditorSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .alert("Previous doctor name kept inactive", isPresented: $showRenameNotice) {
+            .alert("Previous provider names kept inactive", isPresented: $showRenameNotice) {
                 Button("OK") { finishSave() }
             } message: {
-                Text("Case history can recreate the previous name. It will stay inactive if it returns.")
+                Text("Previous provider names will stay inactive if they reappear in Doctor Contacts.")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -223,6 +223,7 @@ struct DoctorContactEditorSheet: View {
                 return
             }
             let providers = editingInactiveName ? try modelContext.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider) : []
+            let contactNamesBefore = editingInactiveName ? currentContacts.map(\.name) : []
             if modelContext.hasChanges { try modelContext.save() }
             let originalDoctorName = doctor?.name
             let currentPanColor = doctor.flatMap { labSettings.panColor(for: $0) } ?? ""
@@ -260,13 +261,10 @@ struct DoctorContactEditorSheet: View {
                 doctorActivity.reconcile(contacts: currentContacts + [savedDoctor])
             }
             if let originalDoctorName, savedDoctor.name != originalDoctorName, let inactiveSince {
-                let keepPreviousName = DoctorActivityResolver.identityKey(originalDoctorName) !=
-                    DoctorActivityResolver.identityKey(savedDoctor.name) &&
-                    DoctorContactSyncService.wouldBackfillName(originalDoctorName, providers: providers, contacts: currentContacts)
-                doctorActivity.updateName(contactID: savedDoctor.id, newName: savedDoctor.name, previousName: originalDoctorName,
-                                          inactiveSince: inactiveSince, keepPreviousName: keepPreviousName,
-                                          contacts: currentContacts)
-                if keepPreviousName {
+                if doctorActivity.updateName(
+                    contact: savedDoctor, previousName: originalDoctorName, inactiveSince: inactiveSince,
+                    providers: providers, contactNamesBefore: contactNamesBefore, contacts: currentContacts
+                ) {
                     showRenameNotice = true
                     return
                 }

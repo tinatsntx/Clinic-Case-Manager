@@ -17,9 +17,11 @@ final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
         let reportDate = Date(timeIntervalSince1970: 1_790_000_000)
         func snapshots() -> [DoctorDailyReportSnapshot] {
             cache.model(for: 1, activityEntries: store.entries) {
-                DoctorDailyReportService.buildSendableSnapshots(
+                let activity = store.resolver(contacts: contacts)
+                return DoctorDailyReportService.buildSendableSnapshots(
                     doctors: contacts, cases: [row], logs: [], reportDate: reportDate, resendOverride: false,
-                    isInactive: store.resolver(contacts: contacts).isInactive
+                    isInactive: activity.isInactive,
+                    isInactiveProvider: activity.isInactive(providerName:)
                 )
             }
         }
@@ -58,7 +60,8 @@ final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
             logs: [sentLogForA],
             reportDate: reportDate,
             resendOverride: false,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(withoutOverride.map { $0.doctor.name }, ["Dr B"])
@@ -69,7 +72,8 @@ final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
             logs: [sentLogForA],
             reportDate: reportDate,
             resendOverride: true,
-            isInactive: { _ in false }
+            isInactive: { _ in false },
+            isInactiveProvider: { _ in false }
         )
 
         XCTAssertEqual(Set(withOverride.map { $0.doctor.name }), Set(["Dr A", "Dr B"]))

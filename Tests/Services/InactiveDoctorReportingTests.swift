@@ -3,6 +3,94 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class InactiveDoctorReportingTests: XCTestCase {
+    func testDeletedSpellingStaysOutOfDailyPreviewEmailAndPhotosDespiteFuzzyMatch() throws {
+        let deletedName = "Dr Ari Flint"
+        let active = DoctorContact(name: "Dr Ari F Flint", emailTo: "flint@example.test")
+        let contacts = [active]
+        let activity = DoctorActivityResolver(entries: [
+            InactiveDoctorEntry(contactID: nil, identityKey: DoctorActivityResolver.identityKey(deletedName),
+                                displayName: deletedName, markedInactiveAt: date(month: 10, day: 15))
+        ], contacts: contacts)
+        XCTAssertFalse(activity.isInactive(active))
+        XCTAssertTrue(DoctorDailyReportService.caseMatchesDoctor(
+            providerName: deletedName, doctor: active, allDoctors: contacts
+        ))
+        XCTAssertTrue(DoctorContactSyncService.backfillCandidates(
+            providers: [deletedName], contactNames: contacts.map(\.name)
+        ).isEmpty)
+
+        let reportDate = date(month: 11, day: 9)
+        let deletedCase = CDLCaseLog(date: reportDate, direction: "Outgoing", status: "at-CDL",
+                                     provider: deletedName, patientId: "FICTIONAL, F7301", caseType: "Crown",
+                                     sentToCdlAt: reportDate, docCaseId: "SYN-731")
+        let activeCase = CDLCaseLog(date: reportDate, direction: "Outgoing", status: "at-CDL",
+                                    provider: active.name, patientId: "FICTIONAL, F7302", caseType: "Crown",
+                                    sentToCdlAt: reportDate, docCaseId: "SYN-732")
+        let cases = [deletedCase, activeCase]
+        let preview = DoctorDailyReportService.buildSnapshot(
+            doctor: active, cases: cases, reportDate: reportDate, allDoctors: contacts,
+            isInactiveProvider: activity.isInactive(providerName:)
+        )
+        XCTAssertEqual(preview.atCDL.map(\.caseNumber), ["SYN-732"])
+        let snapshots = DoctorDailyReportService.buildSendableSnapshots(
+            doctors: contacts, cases: cases, logs: [], reportDate: reportDate, resendOverride: false,
+            isInactive: activity.isInactive, isInactiveProvider: activity.isInactive(providerName:)
+        )
+        XCTAssertEqual(snapshots.flatMap(\.atCDL).map(\.caseNumber), ["SYN-732"])
+        let combined = try XCTUnwrap(DoctorDailyReportService.buildConsolidatedReport(
+            doctors: contacts, cases: cases, logs: [], reportDate: reportDate, resendOverride: false,
+            isInactive: activity.isInactive, isInactiveProvider: activity.isInactive(providerName:)
+        ))
+        XCTAssertEqual(combined.snapshots.flatMap(\.atCDL).map(\.caseNumber), ["SYN-732"])
+
+        let recordedAt = reportDate.addingTimeInterval(-60)
+        for (name, row) in [("inactive.jpg", deletedCase), ("active.jpg", activeCase)] {
+            row.attachments = [name]
+            XCTAssertTrue(CDLCasePhotoRecordService.appendRecord(filename: name, kind: .outgoing, recordedAt: recordedAt, to: row))
+        }
+        let plan = CasePhotoReportPlanner.plan(
+            cases: cases, reportDoctors: combined.snapshots.map(\.doctor), allDoctors: contacts,
+            reportDate: reportDate, includeReportedOnReportDay: false, doctorActivity: activity
+        )
+        XCTAssertEqual(plan.included.map(\.caseID), [activeCase.id])
+        XCTAssertEqual(plan.waiting.map(\.caseID), [deletedCase.id])
+        XCTAssertEqual(plan.waiting.map(\.reason), [.doctorInactive(doctorName: deletedName)])
+
+        let interval = ExecutiveReportPeriod.month.interval(anchorDate: reportDate)
+        let executive = OperationalReportingService.buildProviderRows(cdlRows: cases, labRows: [], interval: interval) {
+            activity.isHidden(providerName: $0, periodStart: interval.start)
+        }
+        XCTAssertEqual(executive.visible.map(\.doctorName), [active.name])
+        XCTAssertEqual(executive.hidden.map(\.doctorName), [deletedName])
+        XCTAssertEqual(executive.visible.first?.cdlCreated, 1)
+        XCTAssertEqual(executive.hidden.first?.cdlCreated, 1)
+    }
+
+    func testDailyWorkloadDistinguishesHiddenOnlyActivityFromAnEmptyDay() {
+        let inactive = DoctorContact(name: "Dr Zuri Bramble", emailTo: "")
+        let activity = resolver(for: inactive, contacts: [inactive], markedAt: date(month: 10, day: 15))
+        let day = date(month: 11, day: 9)
+        let cases = [completed("Bramble", at: day, number: "SYN-741")]
+        let matching = OperationalReportingService.buildDailySnapshot(day: day, cdlRows: cases, labRows: [])
+        let workload = OperationalReportingService.dailyDoctorWorkload(matching, doctorActivity: activity)
+        XCTAssertTrue(workload.visible.isEmpty)
+        XCTAssertEqual(matching.totalCompletedToday, 1)
+        XCTAssertEqual(workload.message, "Inactive doctors not listed: 1 CDL, 1 completed today (included in clinic totals).")
+
+        let empty = OperationalReportingService.buildDailySnapshot(day: day, cdlRows: [], labRows: [])
+        let emptyWorkload = OperationalReportingService.dailyDoctorWorkload(empty, doctorActivity: activity)
+        XCTAssertTrue(emptyWorkload.visible.isEmpty)
+        XCTAssertEqual(emptyWorkload.message, "No doctor activity matched the current daily filter.")
+
+        let historicalDay = date(month: 10, day: 9)
+        let historical = OperationalReportingService.buildDailySnapshot(
+            day: historicalDay, cdlRows: [completed("Bramble", at: historicalDay, number: "SYN-742")], labRows: []
+        )
+        let historicalWorkload = OperationalReportingService.dailyDoctorWorkload(historical, doctorActivity: activity)
+        XCTAssertEqual(historicalWorkload.visible.map(\.doctorName), ["Bramble"])
+        XCTAssertNil(historicalWorkload.message)
+    }
+
     func testPeriodBoundaryHidesFuzzyRowAndKeepsHistoricalWorkAndClinicCounts() throws {
         let inactive = DoctorContact(name: "Dr Zuri Bramble", emailTo: "")
         let activity = resolver(for: inactive, contacts: [inactive], markedAt: date(month: 10, day: 15))

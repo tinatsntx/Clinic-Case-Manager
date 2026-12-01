@@ -133,7 +133,7 @@ enum EarlierStoreFinder {
 
     // Inspection and contact recovery can sweep their short-lived copies while a
     // history visit in another window still owns its read-only store.
-    nonisolated fileprivate static var historyCopiesDirectory: URL {
+    nonisolated private static var historyCopiesDirectory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
     }
 
@@ -331,16 +331,19 @@ enum EarlierStoreFinder {
     }
 
     static func historyReader(for store: Inspection, live: ModelContainer, liveStoreURL: URL) -> EarlierHistoryReader {
-        EarlierHistoryReader(source: store.url, live: live, liveURL: liveStoreURL)
+        let source = store.url
+        return EarlierHistoryReader(live: live) {
+            try protectedCopy(of: source, excluding: liveStoreURL, in: historyCopiesDirectory)
+        }
     }
 
-    fileprivate final class ProtectedCopy {
+    final class ProtectedCopy: Sendable {
         let url: URL
-        init(url: URL) { self.url = url }
+        fileprivate init(url: URL) { self.url = url }
         deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     }
 
-    nonisolated fileprivate static func protectedCopy(
+    nonisolated static func protectedCopy(
         of source: URL, excluding liveStoreURL: URL, in parentDirectory: URL
     ) throws -> ProtectedCopy {
         let members: [Member]
@@ -421,12 +424,12 @@ enum EarlierStoreFinder {
     }
 }
 
-// Owns one copy per visit. Only value projections leave this actor. Each read
-// creates and uses its ModelContext synchronously on the background actor.
+// The source stays immutable. SQLite can update sidecars on the temporary copy
+// even during a read-only open. Closing the visit releases the container and deletes the copy.
+// Each ModelContext stays on this actor. Only value projections leave it.
 actor EarlierHistoryReader {
-    private let source: URL
     private let live: ModelContainer
-    private let liveURL: URL
+    private let makeCopy: @Sendable () throws -> EarlierStoreFinder.ProtectedCopy
     private var copy: EarlierStoreFinder.ProtectedCopy?
     private var earlier: ModelContainer?
     private var closed = false
@@ -434,15 +437,15 @@ actor EarlierHistoryReader {
     private var unfinishedCount: Int?
     static let pageSize = 40
 
-    fileprivate init(source: URL, live: ModelContainer, liveURL: URL) {
-        self.source = source
+    init(live: ModelContainer, makeCopy: @escaping @Sendable () throws -> EarlierStoreFinder.ProtectedCopy) {
         self.live = live
-        self.liveURL = liveURL
+        self.makeCopy = makeCopy
     }
 
     func close() {
         closed = true
         patients = nil
+        unfinishedCount = nil
         earlier = nil
         copy = nil
     }
@@ -451,13 +454,12 @@ actor EarlierHistoryReader {
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         if earlier == nil {
-            let newCopy = try EarlierStoreFinder.protectedCopy(
-                of: source, excluding: liveURL, in: EarlierStoreFinder.historyCopiesDirectory
-            )
+            let newCopy = try makeCopy()
             try Task.checkCancellation()
             earlier = try EarlierStoreFinder.openCopy(at: newCopy.url, schema: live.schema, allowsSave: false)
             copy = newCopy
         }
+        try Task.checkCancellation()
         guard let earlier else { throw CancellationError() }
         let context = ModelContext(earlier)
         context.autosaveEnabled = false
@@ -568,7 +570,7 @@ actor EarlierHistoryReader {
     // Both cursors are sorted by the unique stored UUID. Batching bounds the
     // number of full records needed for exact field-by-field comparison.
     private func compare<Model: PersistentModel>(
-        _ label: String, id: KeyPath<Model, UUID>, values: (Model) -> [AnyHashable],
+        _ label: String, id: KeyPath<Model, UUID> & Sendable, values: (Model) -> [AnyHashable],
         earlier: ModelContext, current: ModelContext
     ) throws -> EarlierHistoryComparison {
         let descriptor = FetchDescriptor<Model>(sortBy: [SortDescriptor(id)])

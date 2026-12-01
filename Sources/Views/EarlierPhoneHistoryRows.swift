@@ -87,16 +87,12 @@ struct EarlierHistoryRow: Identifiable, Sendable {
         let recipients = log.sentTo.components(separatedBy: CharacterSet(charactersIn: ",;\n\r"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
-        // Transport errors can echo an address even when the recipients field is hidden.
-        let error = log.errorMessage?.replacingOccurrences(
-            of: #"[^\s,;<>()]+@[^\s,;<>()]+"#, with: "[address hidden]", options: .regularExpression
-        )
         return Self(id: log.id, title: log.doctorName, fields: [
             Field("Report date", log.reportDate.formatted(date: .abbreviated, time: .omitted)),
             Field("Sent time", date: log.sentAt),
             Field("Status", log.status),
             Field("Recipients", String(Set(recipients).count)),
-            Field("Error", error)
+            Field("Error", log.status == "failed" ? "Send failed" : nil)
         ])
     }
 

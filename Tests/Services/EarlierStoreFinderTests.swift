@@ -1,6 +1,8 @@
 import CoreData
 import Foundation
+import SQLite3
 import SwiftData
+import SwiftUI
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -466,13 +468,14 @@ final class EarlierStoreFinderTests: XCTestCase {
     }
 
     @MainActor
-    func testHistoryCountsAllFourUUIDIntersectionsAndComparesStoredFields() async throws {
+    func testHistoryComparesAllFourUUIDKeyPathsAcrossFetchBatches() async throws {
         let stamp = Date(timeIntervalSince1970: 100)
-        let same = UUID(), changed = UUID()
+        let shared = (0...EarlierHistoryReader.pageSize).map { _ in UUID() }
         try await withHistoryVisit { earlier, live in
             for (context, isEarlier) in [(earlier, true), (live, false)] {
-                for id in [UUID(), same, changed] {
-                    let different = id == changed && !isEarlier
+                let ordered = isEarlier ? shared : Array(shared.reversed())
+                for id in ordered + [UUID()] {
+                    let different = id == shared.last && !isEarlier
                     context.insert(Patient(
                         id: id, firstName: "Synthetic", lastName: "Patient", phone: different ? "555-0101" : nil,
                         createdAt: stamp, updatedAt: stamp
@@ -493,7 +496,7 @@ final class EarlierStoreFinderTests: XCTestCase {
             let comparison = try await visit.page(.comparison)
             XCTAssertTrue(comparison.rows.isEmpty)
             XCTAssertEqual(comparison.comparisons, ["Patients", "Tasks", "CDL cases", "Operational assets"].map {
-                EarlierHistoryComparison(id: $0, earlierOnly: 1, currentOnly: 1, shared: 2, sharedButDifferent: 1)
+                EarlierHistoryComparison(id: $0, earlierOnly: 1, currentOnly: 1, shared: shared.count, sharedButDifferent: 1)
             })
         }
     }
@@ -510,7 +513,7 @@ final class EarlierStoreFinderTests: XCTestCase {
                 let row = DoctorDailyReportLog(
                     doctorID: doctorID, doctorName: "Synthetic doctor", reportDate: reportDate, sentAt: reportDate,
                     sentTo: "a@example.test, ; B@example.test; a@example.test", status: "failed",
-                    errorMessage: "Rejected a@example.test"
+                    errorMessage: "Mailbox for Fictional Recipient (555-0102) rejected <a@example.test>"
                 )
                 expected.append((row.id, day))
                 earlier.insert(row)
@@ -526,8 +529,10 @@ final class EarlierStoreFinderTests: XCTestCase {
                 XCTAssertLessThanOrEqual(page.rows.count, EarlierHistoryReader.pageSize)
                 let row = try XCTUnwrap(page.rows.first)
                 XCTAssertEqual(row.fields.first { $0.label == "Recipients" }?.value, "2")
-                XCTAssertEqual(row.fields.first { $0.label == "Error" }?.value, "Rejected [address hidden]")
-                XCTAssertFalse(row.fields.contains { $0.value.contains("@") })
+                XCTAssertEqual(row.fields.first { $0.label == "Error" }?.value, "Send failed")
+                XCTAssertFalse(row.fields.contains {
+                    $0.value.contains("@") || $0.value.contains("Fictional Recipient") || $0.value.contains("555-0102")
+                })
                 ids.append(contentsOf: page.rows.map(\.id))
                 guard let next = page.nextOffset else { break }
                 XCTAssertEqual(next, offset + EarlierHistoryReader.pageSize)
@@ -540,17 +545,220 @@ final class EarlierStoreFinderTests: XCTestCase {
     }
 
     @MainActor
+    func testLeavingActiveSceneDropsIdleVisitAndRequiresEngineeringAccessToReopen() async throws {
+        let patientID = UUID()
+        try await withHistoryVisit { earlier, _ in
+            earlier.insert(Patient(id: patientID, firstName: "Fictional", lastName: "Earlier", last4: "0001"))
+            earlier.insert(LabWorkLog(
+                doctorName: "Synthetic doctor", patientDisplayKey: "EARLIER, F0001",
+                patientRecordID: patientID, taskTypeKeys: []
+            ))
+        } check: { visit in
+            let original = try historyCopyNames()
+            var visitDirectories = Set<String>()
+            for phase in [ScenePhase.inactive, .background] {
+                weak var reader: EarlierHistoryReader?
+                await visit.update(.active) {
+                    let fresh = visit.makeReader()
+                    reader = fresh
+                    return fresh
+                }?.value
+                let row = try XCTUnwrap(visit.model.page?.rows.first)
+                XCTAssertEqual(row.fields.first { $0.label == "Patient name" }?.value, "Fictional Earlier")
+                XCTAssertNotNil(reader)
+                let opened = try historyCopyNames()
+                let added = opened.subtracting(original)
+                XCTAssertEqual(added.count, 1)
+                XCTAssertTrue(visitDirectories.isDisjoint(with: added))
+                visitDirectories.formUnion(added)
+                XCTAssertEqual(try historyCopies.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+                // Check phone data may rescan while this visit owns the history copy.
+                _ = EarlierStoreFinder.find(
+                    home: visit.sourceURL.deletingLastPathComponent().deletingLastPathComponent(),
+                    profileStatus: .noGroups, appGroups: [], liveStoreURL: visit.liveURL
+                )
+                _ = try await visit.page(.lab, search: "Fictional Earlier")
+                XCTAssertEqual(try historyCopyNames(), opened)
+
+                let closing = visit.update(phase)
+                XCTAssertNil(visit.model.page)
+                XCTAssertNil(visit.model.request)
+                XCTAssertNil(visit.model.errorMessage)
+                await closing?.value
+                XCTAssertNil(reader, "The patient cache must be released with its reader")
+                XCTAssertEqual(try historyCopyNames(), original)
+                XCTAssertNil(visit.update(.active, showsEngineering: false))
+                XCTAssertNil(visit.model.page)
+                XCTAssertEqual(try historyCopyNames(), original)
+            }
+        }
+    }
+
+    @MainActor
+    func testBackgroundCancelsAnInFlightHistoryReadAndDeletesItsCopy() async throws {
+        try await withHistoryVisit { earlier, _ in
+            earlier.insert(Patient(firstName: "Fictional", lastName: "Earlier"))
+        } check: { visit in
+            let source = visit.sourceURL
+            let liveURL = visit.liveURL
+            let copies = source.deletingLastPathComponent().appendingPathComponent("TestHistoryCopies")
+            let copied = XCTestExpectation(description: "Reader has copied the store and has not opened it yet")
+            let resume = DispatchSemaphore(value: 0)
+            weak var reader: EarlierHistoryReader?
+            let load = try XCTUnwrap(visit.update(.active) {
+                let fresh = EarlierHistoryReader(live: visit.live) {
+                    let copy = try EarlierStoreFinder.protectedCopy(of: source, excluding: liveURL, in: copies)
+                    copied.fulfill()
+                    guard resume.wait(timeout: .now() + 15) == .success else { throw CocoaError(.userCancelled) }
+                    return copy
+                }
+                reader = fresh
+                return fresh
+            })
+            let waited = await XCTWaiter.fulfillment(of: [copied], timeout: 10)
+            XCTAssertEqual(waited, .completed)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: copies.path).count, 1)
+            let closing = visit.update(.background)
+            XCTAssertTrue(load.isCancelled)
+            XCTAssertNil(visit.model.request)
+            resume.signal()
+            await load.value
+            await closing?.value
+            XCTAssertNil(reader)
+            XCTAssertNil(visit.model.page)
+            XCTAssertNil(visit.model.errorMessage)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: copies.path), [])
+        }
+    }
+
+    @MainActor
+    func testBuild656AppGroupHistoryReadsWALOnlyRowAndPreservesEverySourceMember() async throws {
+        try await withBuild656AppGroupStore { visit, note in
+            let page = try await visit.page(.notes)
+            XCTAssertEqual(page.rows.map(\.id), [note.id])
+            XCTAssertEqual(page.rows.first?.fields.first { $0.label == "Note" }?.value, note.text)
+        }
+    }
+
+    @MainActor
+    private func withBuild656AppGroupStore(check: @MainActor (HistoryVisit, CaseNote) async throws -> Void) async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let home = root.appendingPathComponent("Home", isDirectory: true)
+        let groupID = "group.synthetic.build656"
+        let group = root.appendingPathComponent(groupID, isDirectory: true)
+        let support = group.appendingPathComponent("Library/Application Support", isDirectory: true)
+        try manager.createDirectory(at: support, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let sourceURL = support.resolvingSymlinksInPath().appendingPathComponent("default.store")
+        let liveURL = home.appendingPathComponent("Library/Application Support/default.store")
+        try manager.createDirectory(at: liveURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let live = try makeStore(at: liveURL, schema: StoreRecoveryService.schema)
+        // Build 656 used SwiftData's default configuration. Override only its destination for this fixture.
+        let schema = Schema([
+            Patient.self, CaseRecord.self, TaskItem.self, CaseNote.self, Appointment.self, CDLCaseLog.self,
+            LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self, OperationalAsset.self, DeviceRecordLocalDeletion.self
+        ])
+        let source = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: sourceURL)])
+        XCTAssertEqual(try source.mainContext.fetchCount(FetchDescriptor<CaseNote>()), 0)
+        var connection: OpaquePointer?
+        let opened = sqlite3_open_v2(sourceURL.path, &connection, SQLITE_OPEN_READWRITE, nil)
+        defer { sqlite3_close(connection) }
+        guard opened == SQLITE_OK, let db = connection else { return XCTFail("Cannot pin the fixture WAL: \(opened)") }
+        // Checkpoint the empty schema, then hold that read snapshot across SwiftData's save.
+        guard sqlite3_exec(db, "SELECT count(*) FROM sqlite_master", nil, nil, nil) == SQLITE_OK,
+              sqlite3_wal_checkpoint_v2(db, "main", SQLITE_CHECKPOINT_TRUNCATE, nil, nil) == SQLITE_OK,
+              sqlite3_exec(db, "BEGIN; SELECT count(*) FROM sqlite_master", nil, nil, nil) == SQLITE_OK
+        else { return XCTFail("Could not establish the pre-save SQLite snapshot") }
+        let mainBeforeSave = try Data(contentsOf: sourceURL)
+        let note = CaseNote(text: "Synthetic build 656 WAL-only note")
+        source.mainContext.insert(note)
+        try source.mainContext.save()
+        let before = try snapshotStoreMembers(at: sourceURL)
+        XCTAssertEqual(Set(before.keys), ["", "-wal", "-shm"])
+        XCTAssertEqual(before[""]?.bytes, mainBeforeSave, "The new note must still be absent from the main file")
+        XCTAssertGreaterThan(try XCTUnwrap(before["-wal"]).bytes.count, 32)
+
+        let result = EarlierStoreFinder.find(
+            home: home, profileStatus: .groups([groupID]), appGroups: [.init(id: groupID, directory: group)], liveStoreURL: liveURL
+        )
+        XCTAssertEqual(result.stores.count, 1)
+        let store = try XCTUnwrap(result.stores.first)
+        XCTAssertEqual(store.location, .appGroup)
+        XCTAssertEqual(store.groupID, groupID)
+        XCTAssertNil(store.failure)
+        XCTAssertEqual(store.counts?.models.first { $0.id == "CaseNote" }?.count, 1)
+        XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), before)
+        let visit = HistoryVisit(store: store, live: live, liveURL: liveURL, sourceURL: sourceURL)
+        do {
+            try await check(visit, note)
+        } catch {
+            await visit.model.endVisit()?.value
+            throw error
+        }
+        await visit.model.endVisit()?.value
+        XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), before)
+        withExtendedLifetime(source) {}
+    }
+
+    @MainActor
+    func testSnapshotsEveryHistoryCopyMemberBeforeOpenAndAfterClose() async throws {
+        try await withBuild656AppGroupStore { visit, _ in
+            let sourceBefore = try snapshotStoreMembers(at: visit.sourceURL)
+            XCTAssertEqual(Set(sourceBefore.keys), ["", "-wal", "-shm"])
+            // Retain the temporary copy just past reader.close() so SQLite's final sidecar changes are observable.
+            @MainActor func inspectCopy() async throws -> URL {
+                let copy = try EarlierStoreFinder.protectedCopy(of: visit.sourceURL, excluding: visit.liveURL, in: historyCopies)
+                let beforeOpen = try snapshotStoreMembers(at: copy.url)
+                XCTAssertEqual(beforeOpen.mapValues(\.bytes), sourceBefore.mapValues(\.bytes))
+                let reader = EarlierHistoryReader(live: visit.live) { copy }
+                let page = try await reader.read(.notes)
+                XCTAssertEqual(page.rows.count, 1)
+                await reader.close()
+                let afterClose = try snapshotStoreMembers(at: copy.url)
+                XCTAssertNotNil(afterClose[""])
+                // Only the source must be immutable. SQLite may rewrite or remove temporary sidecars.
+                let changes = ["", "-wal", "-shm"].map { suffix in
+                    let name = suffix.isEmpty ? "main" : suffix
+                    let before = beforeOpen[suffix].map { "\($0.bytes.count) bytes" } ?? "absent"
+                    let after = afterClose[suffix].map { "\($0.bytes.count) bytes" } ?? "absent"
+                    return "\(name): \(before) -> \(after), changed: \(beforeOpen[suffix] != afterClose[suffix])"
+                }
+                let attachment = XCTAttachment(string: changes.joined(separator: "\n"))
+                attachment.name = "Temporary SQLite members across read-only open and close"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                return copy.url.deletingLastPathComponent()
+            }
+            let directory = try await inspectCopy()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+            XCTAssertEqual(try snapshotStoreMembers(at: visit.sourceURL), sourceBefore)
+        }
+    }
+
+    @MainActor
     private struct HistoryVisit {
         let store: EarlierStoreFinder.Inspection
         let live: ModelContainer
         let liveURL: URL
-        let model: EarlierPhoneHistoryModel
+        let sourceURL: URL
+        let model = EarlierPhoneHistoryModel()
+
+        func makeReader() -> EarlierHistoryReader {
+            EarlierStoreFinder.historyReader(for: store, live: live, liveStoreURL: liveURL)
+        }
+
+        func update(
+            _ phase: ScenePhase, showsEngineering: Bool = true, request: EarlierHistoryRequest = .init(),
+            makeReader: (@MainActor () -> EarlierHistoryReader)? = nil
+        ) -> Task<Void, Never>? {
+            model.updateVisit(request.visible(in: phase, showsEngineering: showsEngineering)) {
+                makeReader?() ?? self.makeReader()
+            }
+        }
 
         func page(_ section: EarlierHistorySection, search: String = "", offset: Int = 0) async throws -> EarlierHistoryPage {
-            await model.load(
-                EarlierHistoryRequest(section: section, search: search, offset: offset),
-                store: store, live: live, liveStoreURL: liveURL
-            )
+            await update(.active, request: .init(section: section, search: search, offset: offset))?.value
             XCTAssertNil(model.errorMessage)
             return try XCTUnwrap(model.page)
         }
@@ -558,15 +766,15 @@ final class EarlierStoreFinderTests: XCTestCase {
 
     @MainActor
     private func withHistoryVisit(
-        seed: (ModelContext, ModelContext) throws -> Void,
-        check: (HistoryVisit) async throws -> Void
+        seed: @MainActor (ModelContext, ModelContext) throws -> Void,
+        check: @MainActor (HistoryVisit) async throws -> Void
     ) async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         try manager.createDirectory(at: documents, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: root) }
-        let sourceURL = documents.appendingPathComponent("synthetic.store")
+        let sourceURL = documents.resolvingSymlinksInPath().appendingPathComponent("synthetic.store")
         let liveURL = documents.appendingPathComponent("current.store")
         let source = try makeStore(at: sourceURL, schema: StoreRecoveryService.schema)
         let live = try makeStore(at: liveURL, schema: StoreRecoveryService.schema)
@@ -578,43 +786,32 @@ final class EarlierStoreFinderTests: XCTestCase {
 
         let stores = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [], liveStoreURL: liveURL).stores
         XCTAssertEqual(stores.count, 1)
-        let visit = HistoryVisit(store: try XCTUnwrap(stores.first), live: live, liveURL: liveURL, model: EarlierPhoneHistoryModel())
-        let copies = manager.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
-        func copyNames() throws -> Set<String> {
-            guard manager.fileExists(atPath: copies.path) else { return [] }
-            return Set(try manager.contentsOfDirectory(atPath: copies.path))
-        }
-        let originalCopies = try copyNames()
+        let visit = HistoryVisit(store: try XCTUnwrap(stores.first), live: live, liveURL: liveURL, sourceURL: sourceURL)
+        let originalCopies = try historyCopyNames()
         do {
-            _ = try await visit.page(.unfinished)
-            let opened = try copyNames()
-            XCTAssertEqual(opened.subtracting(originalCopies).count, 1)
-            let directory = try XCTUnwrap(opened.subtracting(originalCopies).first)
-            let copiedURL = copies.appendingPathComponent(directory).appendingPathComponent(sourceURL.lastPathComponent)
-            let copyBefore = try snapshotStoreMembers(at: copiedURL)
-            XCTAssertEqual(try copies.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-            // A concurrent Check phone data scan must leave this visit's copy in place.
-            _ = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [], liveStoreURL: liveURL)
             try await check(visit)
-            XCTAssertEqual(try copyNames(), opened)
-            let copyAfter = try snapshotStoreMembers(at: copiedURL)
-            for suffix in ["", "-wal"] {
-                XCTAssertEqual(copyBefore[suffix]?.bytes, sourceBefore[suffix]?.bytes)
-                XCTAssertEqual(copyAfter[suffix], copyBefore[suffix])
-            }
         } catch {
             await visit.model.endVisit()?.value
             throw error
         }
         await visit.model.endVisit()?.value
         XCTAssertNil(visit.model.page)
-        XCTAssertEqual(try copyNames(), originalCopies)
+        XCTAssertEqual(try historyCopyNames(), originalCopies)
         XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), sourceBefore)
         let countsAfter = try EarlierStoreFinder.countRecords(in: ModelContext(live)).models
         XCTAssertEqual(countsAfter.count, StoreRecoveryService.modelTypes.count)
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: countsBefore.map { ($0.id, $0.count) }),
                        Dictionary(uniqueKeysWithValues: countsAfter.map { ($0.id, $0.count) }))
         withExtendedLifetime((source, live)) {}
+    }
+
+    private var historyCopies: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
+    }
+
+    private func historyCopyNames() throws -> Set<String> {
+        guard FileManager.default.fileExists(atPath: historyCopies.path) else { return [] }
+        return Set(try FileManager.default.contentsOfDirectory(atPath: historyCopies.path))
     }
 
     @MainActor

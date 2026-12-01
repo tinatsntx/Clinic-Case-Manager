@@ -1,10 +1,14 @@
 import SwiftData
 import SwiftUI
 
-struct EarlierHistoryRequest: Equatable {
+struct EarlierHistoryRequest: Equatable, Sendable {
     var section: EarlierHistorySection = .unfinished
     var search = ""
     var offset = 0
+
+    func visible(in phase: ScenePhase, showsEngineering: Bool) -> Self? {
+        phase == .active && showsEngineering ? self : nil
+    }
 }
 
 @MainActor
@@ -13,40 +17,43 @@ final class EarlierPhoneHistoryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var request: EarlierHistoryRequest?
     private var reader: EarlierHistoryReader?
-    private var generation = UUID()
+    private var loadTask: Task<Void, Never>?
 
-    func load(
-        _ request: EarlierHistoryRequest, store: EarlierStoreFinder.Inspection,
-        live: ModelContainer, liveStoreURL: URL
-    ) async {
-        guard !Task.isCancelled else { return }
-        let generation = UUID()
-        self.generation = generation
+    @discardableResult
+    func updateVisit(
+        _ request: EarlierHistoryRequest?, makeReader: () -> EarlierHistoryReader
+    ) -> Task<Void, Never>? {
+        guard let request else { return endVisit() }
+        loadTask?.cancel()
         self.request = request
         page = nil
         errorMessage = nil
-        let reader = self.reader ?? EarlierStoreFinder.historyReader(for: store, live: live, liveStoreURL: liveStoreURL)
+        let reader = self.reader ?? makeReader()
         self.reader = reader
-        do {
-            if request.section == .lab && !request.search.isEmpty && request.offset == 0 {
-                try await Task.sleep(for: .milliseconds(200))
-            }
-            let result = try await reader.read(request.section, search: request.search, offset: request.offset)
-            guard !Task.isCancelled, generation == self.generation else { return }
-            page = result
-        } catch {
-            guard !Task.isCancelled, generation == self.generation else { return }
-            if let failure = error as? EarlierStoreFinder.Failure {
-                errorMessage = failure.message
-            } else {
-                errorMessage = "Could not read this earlier history. Return to Check phone data and try again."
+        loadTask = Task {
+            do {
+                if request.section == .lab && !request.search.isEmpty && request.offset == 0 {
+                    try await Task.sleep(for: .milliseconds(200))
+                }
+                let result = try await reader.read(request.section, search: request.search, offset: request.offset)
+                guard !Task.isCancelled else { return }
+                page = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                if let failure = error as? EarlierStoreFinder.Failure {
+                    errorMessage = failure.message
+                } else {
+                    errorMessage = "Could not read this earlier history. Return to Check phone data and try again."
+                }
             }
         }
+        return loadTask
     }
 
     @discardableResult
     func endVisit() -> Task<Void, Never>? {
-        generation = UUID()
+        loadTask?.cancel()
+        loadTask = nil
         page = nil
         request = nil
         errorMessage = nil
@@ -62,27 +69,36 @@ struct EarlierPhoneHistoryView: View {
     let liveStoreURL: URL
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @StateObject private var model = EarlierPhoneHistoryModel()
     @State private var request = EarlierHistoryRequest()
     @State private var previousOffsets: [Int] = []
+    @State private var isVisible = false
+
+    private var visibleRequest: EarlierHistoryRequest? {
+        isVisible ? request.visible(in: scenePhase, showsEngineering: syncSettings.staffVisibility.showsEngineering) : nil
+    }
 
     var body: some View {
-        Group {
-            if syncSettings.staffVisibility.showsEngineering {
-                history
-                    .task(id: request) {
-                        guard syncSettings.staffVisibility.showsEngineering else { return }
-                        await model.load(request, store: store, live: modelContext.container, liveStoreURL: liveStoreURL)
-                    }
-                    .onDisappear {
-                        model.endVisit()
-                        request = EarlierHistoryRequest()
-                        previousOffsets = []
-                    }
-            } else {
-                Text("Engineering access is required to view earlier phone history.")
+        ZStack {
+            if visibleRequest != nil { history }
+        }
+        .onAppear { isVisible = true }
+        .onChange(of: visibleRequest, initial: true) { _, visible in
+            model.updateVisit(visible) {
+                EarlierStoreFinder.historyReader(for: store, live: modelContext.container, liveStoreURL: liveStoreURL)
             }
+            if visible == nil {
+                request = EarlierHistoryRequest()
+                previousOffsets = []
+            }
+        }
+        .onDisappear {
+            isVisible = false
+            model.endVisit()
+            request = EarlierHistoryRequest()
+            previousOffsets = []
         }
         .navigationTitle("Earlier phone history")
         .navigationBarTitleDisplayMode(.inline)

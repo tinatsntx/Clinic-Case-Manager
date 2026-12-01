@@ -3,6 +3,78 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class DoctorContactSyncServiceTests: XCTestCase {
+
+    func testHistoryCountsOnlyNamesRecreatedByRemovingTheContact() {
+        let existing = DoctorContact(name: "Dr Flora Quill", emailTo: "")
+        let unrelatedName = "Dr Jorian Lark"
+        let providers = ["Quill", "Dr Flora Quill DDS", "FLORA QUILL", unrelatedName, "UNKNOWN"]
+        let history = DoctorContactSyncService.historyRecreatedByRemoving(existing, providers: providers, contacts: [existing])
+        XCTAssertEqual(history.map(\.name).count, 2)
+        XCTAssertEqual(history.map(\.caseCount).sorted(), [1, 2])
+
+        let twin = DoctorContact(name: "FLORA QUILL DMD", emailTo: "")
+        XCTAssertTrue(DoctorContactSyncService.historyRecreatedByRemoving(
+            existing, providers: providers, contacts: [existing, twin]
+        ).isEmpty)
+        XCTAssertTrue(DoctorContactSyncService.historyRecreatedByRemoving(
+            existing, providers: [unrelatedName], contacts: [existing]
+        ).isEmpty)
+
+        let renamed = DoctorContact(name: "Dr Flora Moon", emailTo: "")
+        XCTAssertTrue(DoctorContactSyncService.wouldBackfillName(existing.name, providers: providers, contacts: [renamed]))
+        XCTAssertFalse(DoctorContactSyncService.wouldBackfillName(existing.name, providers: providers, contacts: [twin]))
+    }
+
+    func testKeptInactiveContactStopsBackfillAndDeletedIdentityCatchesLaterHistory() throws {
+        let container = try ModelContainer(for: CDLCaseLog.self, DoctorContact.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let suite = "DoctorContactSyncServiceTests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let activity = DoctorActivityStore(defaults: defaults)
+        let inactive = DoctorContact(name: "Dr Flora Quill", emailTo: "")
+        let noHistory = DoctorContact(name: "Dr Jorian Lark", emailTo: "")
+        let id = noHistory.id
+        let name = noHistory.name
+        context.insert(inactive)
+        context.insert(noHistory)
+        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Quill",
+                                  patientId: "TEST, F0001", caseType: "Crown"))
+        try context.save()
+        activity.setInactive(true, contact: inactive, contacts: [inactive, noHistory])
+        context.delete(noHistory)
+        try context.save()
+        activity.retainDeletedContact(id: id, name: name, inactiveSince: nil)
+        XCTAssertEqual(DoctorContactSyncService.backfillFromCases(in: context), 0)
+
+        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: name,
+                                  patientId: "TEST, F0002", caseType: "Crown"))
+        try context.save()
+        XCTAssertEqual(DoctorContactSyncService.backfillFromCases(in: context), 1)
+        let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        let recreated = try XCTUnwrap(contacts.first { $0.name == name })
+        XCTAssertNotEqual(recreated.id, id)
+        XCTAssertTrue(activity.resolver(contacts: contacts).isInactive(recreated))
+    }
+
+    func testAuthorityStopsBackfillEvenWhereProviderWouldBeCandidate() throws {
+        let container = try ModelContainer(for: CDLCaseLog.self, DoctorContact.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let suite = "DoctorContactSyncAuthorityTests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = WebCDLSyncStateStore(defaults: defaults, key: "synthetic-authority")
+        try saved.updateClinicState { $0.contactFeedEnabled = true }
+        let clinic = ClinicSettingsCache(currentStore: { saved })
+        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Dr Lumen Fable",
+                                  patientId: "TEST, F0001", caseType: "Crown"))
+        try context.save()
+        XCTAssertEqual(DoctorContactSyncService.backfillFromCases(in: context, clinic: clinic), 0)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<DoctorContact>()).isEmpty)
+    }
+
     func testBackfillCreatesContactsFromProvidersAndDeduplicates() throws {
         let container = try ModelContainer(
             for: CDLCaseLog.self,

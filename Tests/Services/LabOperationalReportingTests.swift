@@ -694,8 +694,9 @@ final class LabOperationalReportingTests: XCTestCase {
         let providerRows = OperationalReportingService.buildProviderRows(
             cdlRows: [sentInPeriod, createdInPeriodSentBefore],
             labRows: [],
-            interval: interval
-        )
+            interval: interval,
+            isHiddenDoctor: { _ in false }
+        ).visible
 
         XCTAssertEqual(providerRows.first?.doctorName, "Dr Lab")
         XCTAssertEqual(providerRows.first?.cdlCreated, 1)
@@ -739,8 +740,9 @@ final class LabOperationalReportingTests: XCTestCase {
         let providerRows = OperationalReportingService.buildProviderRows(
             cdlRows: cdlRows,
             labRows: labRows,
-            interval: interval
-        )
+            interval: interval,
+            isHiddenDoctor: { _ in false }
+        ).visible
 
         XCTAssertEqual(providerRows.count, 1)
         XCTAssertEqual(providerRows[0].cdlCreated, 36)
@@ -754,7 +756,8 @@ final class LabOperationalReportingTests: XCTestCase {
             rows: cdlRows,
             labRows: labRows,
             period: .month,
-            anchorDate: makeDate(year: 2026, month: 7, day: 15, hour: 9, minute: 0)
+            anchorDate: makeDate(year: 2026, month: 7, day: 15, hour: 9, minute: 0),
+            doctorActivity: .init(entries: [], contacts: [])
         )
         XCTAssertTrue(brief.contains("Top CDL volume provider: Dr Naik (32 distinct patient IDs, 0 ID gaps, 36 CDL In"), brief)
         XCTAssertFalse(brief.contains("40 distinct patient IDs"), brief)
@@ -789,8 +792,9 @@ final class LabOperationalReportingTests: XCTestCase {
         let row = OperationalReportingService.buildProviderRows(
             cdlRows: [identified, unresolved],
             labRows: [],
-            interval: interval
-        ).first
+            interval: interval,
+            isHiddenDoctor: { _ in false }
+        ).visible.first
 
         XCTAssertEqual(row?.cdlCreated, 2)
         XCTAssertEqual(row?.cdlPatients, 1)
@@ -817,8 +821,9 @@ final class LabOperationalReportingTests: XCTestCase {
         let providerRows = OperationalReportingService.buildProviderRows(
             cdlRows: [historicalOpen],
             labRows: [],
-            interval: interval
-        )
+            interval: interval,
+            isHiddenDoctor: { _ in false }
+        ).visible
 
         XCTAssertEqual(providerRows.count, 1)
         XCTAssertEqual(providerRows[0].cdlCreated, 0)
@@ -853,8 +858,9 @@ final class LabOperationalReportingTests: XCTestCase {
         let providerRows = OperationalReportingService.buildProviderRows(
             cdlRows: [cdlRow],
             labRows: [labRow],
-            interval: interval
-        )
+            interval: interval,
+            isHiddenDoctor: { _ in false }
+        ).visible
 
         XCTAssertEqual(providerRows.count, 1)
         XCTAssertEqual(providerRows[0].doctorName, "Dr Alpha")
@@ -973,7 +979,8 @@ final class LabOperationalReportingTests: XCTestCase {
             rows: [cdlRow],
             labRows: [labRow],
             period: .week,
-            anchorDate: anchorDate
+            anchorDate: anchorDate,
+            doctorActivity: .init(entries: [], contacts: [])
         )
 
         XCTAssertTrue(brief.contains("In-House Lab received"))
@@ -1032,7 +1039,8 @@ final class LabOperationalReportingTests: XCTestCase {
         let brief = ExecutiveReportPDFService.executiveBrief(
             rows: [firstAppliance, secondAppliance, duplicateOfFirst, remakeForOtherPatient],
             period: .week,
-            anchorDate: anchorDate
+            anchorDate: anchorDate,
+            doctorActivity: .init(entries: [], contacts: [])
         )
 
         // Three cases, not four: the duplicate case number collapses.

@@ -40,17 +40,23 @@ private struct DoctorDailyReportDispatchModel {
     let consolidatedReport: ConsolidatedDoctorDailyReport?
     let previewableConsolidatedReport: ConsolidatedDoctorDailyReport?
     let alreadySentDoctorIDs: Set<UUID>
+    let newCasesForInactiveDoctors: Int
 }
 
 /// Holds the last built model so repeat renders with unchanged data are free.
-private final class DoctorDailyReportDispatchModelCache {
+final class DoctorDailyReportDispatchModelCache<Model> {
     private var cachedKey: Int?
-    private var cachedModel: DoctorDailyReportDispatchModel?
+    private var cachedModel: Model?
 
     func model(
-        for key: Int,
-        build: () -> DoctorDailyReportDispatchModel
-    ) -> DoctorDailyReportDispatchModel {
+        for baseKey: Int,
+        activityEntries: [InactiveDoctorEntry],
+        build: () -> Model
+    ) -> Model {
+        var hasher = Hasher()
+        hasher.combine(baseKey)
+        hasher.combine(activityEntries)
+        let key = hasher.finalize()
         if let cachedModel, cachedKey == key {
             return cachedModel
         }
@@ -111,12 +117,13 @@ struct DoctorDailyReportDispatchView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctors: [DoctorContact]
     @Query(sort: [SortDescriptor(\DoctorDailyReportLog.sentAt, order: .reverse)]) private var logs: [DoctorDailyReportLog]
 
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
     @StateObject private var deliverySettings = DoctorReportDeliverySettingsService.shared
     @State private var resendAnyway: Bool = false
     @State private var activeDraft: DoctorDailyReportDraft?
     @State private var activeConsolidatedDispatch: PreparedConsolidatedDispatch?
     @State private var preparation: DoctorDailyReportPreparation?
-    @State private var modelCache = DoctorDailyReportDispatchModelCache()
+    @State private var modelCache = DoctorDailyReportDispatchModelCache<DoctorDailyReportDispatchModel>()
     @State private var pendingQueue: [DoctorDailyReportDraft] = []
     @State private var previewDraft: DoctorDailyReportDraft?
     @State private var previewConsolidatedReport: ConsolidatedDoctorDailyReport?
@@ -154,7 +161,7 @@ struct DoctorDailyReportDispatchView: View {
 
     /// The current model, rebuilt only when the underlying data actually changed.
     private var currentModel: DoctorDailyReportDispatchModel {
-        modelCache.model(for: modelCacheKey, build: buildModel)
+        modelCache.model(for: modelCacheKey, activityEntries: doctorActivity.entries, build: buildModel)
     }
 
     /// Cheap fingerprint of everything `buildModel()` reads.
@@ -187,11 +194,16 @@ struct DoctorDailyReportDispatchView: View {
         return newest
     }
 
+    private var activityResolver: DoctorActivityResolver {
+        doctorActivity.resolver(contacts: doctors)
+    }
+
     private func buildModel() -> DoctorDailyReportDispatchModel {
+        let activity = activityResolver
         let allSnapshots = DoctorDailyReportService
             .dedupedSnapshots(
                 doctors
-                    .filter(\.dailyReportEnabled)
+                    .filter { $0.dailyReportEnabled && !activity.isInactive($0) }
                     .compactMap { doctor in
                         let snapshot = DoctorDailyReportService.buildSnapshot(
                             doctor: doctor,
@@ -211,7 +223,8 @@ struct DoctorDailyReportDispatchView: View {
             labWorkLogs: labRows,
             logs: logs,
             reportDate: reportDate,
-            resendOverride: resendAnyway
+            resendOverride: resendAnyway,
+            isInactive: activity.isInactive
         )
 
         let alreadySentDoctorIDs = Set(
@@ -226,6 +239,14 @@ struct DoctorDailyReportDispatchView: View {
                 .map(\.doctor.id)
         )
 
+        let day = DoctorDailyReportService.dayInterval(for: reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
+        let dayRange = day.start..<day.end
+        let inactiveCaseCount = rows.filter {
+            dayRange.contains($0.createdAt) && activity.isInactive(providerName: $0.provider)
+        }.count + labRows.filter {
+            !$0.isArchived && dayRange.contains($0.receivedAt) && activity.isInactive(providerName: $0.doctorName)
+        }.count
+
         return DoctorDailyReportDispatchModel(
             allDrafts: allSnapshots.map { DoctorDailyReportDraft(snapshot: $0, reportDate: $0.reportDate) },
             sendableDrafts: sendableSnapshots.map { DoctorDailyReportDraft(snapshot: $0, reportDate: $0.reportDate) },
@@ -237,7 +258,8 @@ struct DoctorDailyReportDispatchView: View {
                 snapshots: allSnapshots,
                 reportDate: reportDate
             ),
-            alreadySentDoctorIDs: alreadySentDoctorIDs
+            alreadySentDoctorIDs: alreadySentDoctorIDs,
+            newCasesForInactiveDoctors: inactiveCaseCount
         )
     }
 
@@ -284,6 +306,20 @@ struct DoctorDailyReportDispatchView: View {
 
         NavigationStack {
             List {
+                if doctorActivity.hasLoadFailure {
+                    Text(DoctorActivityStore.loadWarning)
+                        .font(.caption)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
+                if model.newCasesForInactiveDoctors > 0 {
+                    let count = model.newCasesForInactiveDoctors
+                    Text(count == 1
+                         ? "1 case today for an inactive doctor is not in these reports."
+                         : "\(count) cases today for inactive doctors are not in these reports.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("doctorReports.inactiveCases")
+                }
                 if !strayContacts.isEmpty {
                     Section("Fix before sending") {
                         ForEach(strayContacts) { item in
@@ -504,6 +540,7 @@ struct DoctorDailyReportDispatchView: View {
                 refreshPhotoPlanSummary()
                 if autoStartOnAppear, !didAutoStart {
                     didAutoStart = true
+                    guard !doctorActivity.hasLoadFailure else { return }
                     // Sending now would silently leave those doctors' cases out.
                     guard strayContacts.isEmpty else {
                         dispatchMessageIsError = true
@@ -519,6 +556,22 @@ struct DoctorDailyReportDispatchView: View {
                         }
                     }
                 }
+            }
+            .onChange(of: doctorActivity.entries) { _, _ in
+                let activity = activityResolver
+                pendingQueue.removeAll { activity.isInactive($0.snapshot.doctor) }
+                if let draft = activeDraft, activity.isInactive(draft.snapshot.doctor) { activeDraft = nil }
+                if let dispatch = activeConsolidatedDispatch,
+                   dispatch.report.snapshots.contains(where: { activity.isInactive($0.doctor) }) {
+                    activeConsolidatedDispatch = nil
+                }
+                previewDraft = nil
+                previewConsolidatedReport = nil
+                casePhotoPreview = nil
+                photoBuildTask?.cancel()
+                photoProblem = nil
+                refreshStrayContacts()
+                refreshPhotoPlanSummary()
             }
             .onChange(of: resendAnyway) { _, _ in
                 refreshPhotoPlanSummary()
@@ -639,7 +692,8 @@ struct DoctorDailyReportDispatchView: View {
             reportDoctors: report.snapshots.map(\.doctor),
             allDoctors: doctors,
             reportDate: report.reportDate,
-            includeReportedOnReportDay: resendAnyway
+            includeReportedOnReportDay: resendAnyway,
+            doctorActivity: activityResolver
         )
         photoPlanSummary = plan
         var items = plan.included
@@ -727,6 +781,12 @@ struct DoctorDailyReportDispatchView: View {
             dispatchMessage = "A doctor contact was removed by the clinic. Review the remaining recipients and try again."
             return
         }
+        let activity = activityResolver
+        guard !report.snapshots.contains(where: { activity.isInactive($0.doctor) }) else {
+            dispatchMessageIsError = true
+            dispatchMessage = "A doctor was marked inactive. Review the remaining recipients and try again."
+            return
+        }
         let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor
         let photosWithheldForSignIn = auditActor == nil && !(photoAttachment?.items.isEmpty ?? true)
         let attachedPhotos = photosWithheldForSignIn ? nil : photoAttachment
@@ -788,7 +848,9 @@ struct DoctorDailyReportDispatchView: View {
     /// Reads contacts from the context so contacts the backfill just saved count.
     private func refreshStrayContacts() {
         let contacts = (try? modelContext.fetch(FetchDescriptor<DoctorContact>())) ?? doctors
-        strayContacts = DoctorContactDedupeService.strayContacts(in: contacts)
+        strayContacts = DoctorContactDedupeService.strayContacts(
+            in: contacts, activity: doctorActivity.resolver(contacts: contacts)
+        )
     }
 
     private func mergeStrayContacts() {
@@ -817,8 +879,13 @@ struct DoctorDailyReportDispatchView: View {
         dispatchMessageIsError = false
         let items = CasePhotoReportPlanner.oldestItems(plannedItems, limit: CasePhotoReportPolicy.maxPhotoCount)
         let previewDate = reportDate
+        let activityEntries = doctorActivity.entries
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard activityEntries == doctorActivity.entries else {
+                isPreparingPhotoPreview = false
+                return
+            }
             var storedData: [String: Data] = [:]
             for item in items {
                 storedData[item.filename] = ImageStorageService.shared.readData(filename: item.filename)
@@ -861,7 +928,8 @@ struct DoctorDailyReportDispatchView: View {
             reportDoctors: report?.snapshots.map(\.doctor) ?? [],
             allDoctors: doctors,
             reportDate: report?.reportDate ?? reportDate,
-            includeReportedOnReportDay: resendAnyway
+            includeReportedOnReportDay: resendAnyway,
+            doctorActivity: activityResolver
         )
     }
 
@@ -891,10 +959,13 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        let eligibleDrafts = drafts.filter { !$0.snapshot.doctor.isPendingClinicRemoval }
+        let activity = activityResolver
+        let eligibleDrafts = drafts.filter {
+            !$0.snapshot.doctor.isPendingClinicRemoval && !activity.isInactive($0.snapshot.doctor)
+        }
         guard !eligibleDrafts.isEmpty else {
             dispatchMessageIsError = true
-            dispatchMessage = drafts.isEmpty ? emptyMessage : "Doctor contact was removed by the clinic."
+            dispatchMessage = drafts.isEmpty ? emptyMessage : "The doctor contact is inactive or was removed by the clinic."
             return
         }
 
@@ -1043,9 +1114,11 @@ struct DoctorDailyReportDispatchView: View {
             dispatchMessage = "Could not save report log: \(error.localizedDescription)"
         }
 
+        let activity = activityResolver
         let completedDoctorKey = dispatchDoctorKey(for: draft)
         pendingQueue.removeAll {
-            $0.snapshot.doctor.isPendingClinicRemoval || dispatchDoctorKey(for: $0) == completedDoctorKey
+            $0.snapshot.doctor.isPendingClinicRemoval || activity.isInactive($0.snapshot.doctor) ||
+                dispatchDoctorKey(for: $0) == completedDoctorKey
         }
 
         if pendingQueue.isEmpty {
@@ -1080,7 +1153,8 @@ struct DoctorDailyReportDispatchView: View {
         activeDraft = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard activeDraft == nil else { return }
-            pendingQueue.removeAll { $0.snapshot.doctor.isPendingClinicRemoval }
+            let activity = activityResolver
+            pendingQueue.removeAll { $0.snapshot.doctor.isPendingClinicRemoval || activity.isInactive($0.snapshot.doctor) }
             guard !pendingQueue.isEmpty else { return }
             activeDraft = pendingQueue.removeFirst()
         }

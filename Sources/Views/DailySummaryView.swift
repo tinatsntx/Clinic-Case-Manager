@@ -68,6 +68,7 @@ struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
     @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
@@ -104,21 +105,29 @@ struct DailySummaryView: View {
     @State private var selectedSourceFilter: OperationalSourceFilter = .all
     @State private var selectedLabTimingWindow: LabTimingWindow = .allTime
 
+    private var activityResolver: DoctorActivityResolver {
+        doctorActivity.resolver(contacts: doctorContacts)
+    }
+
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
             rows: rows,
             labRows: labRows,
             period: reportPeriod,
-            anchorDate: reportAnchorDate
+            anchorDate: reportAnchorDate,
+            doctorActivity: activityResolver
         )
     }
 
-    private var monthlyExecutiveReportRecipientCount: Int {
+    private var monthlyExecutiveReportRecipients: [String] {
         ExecutiveReportDeliverySettingsService.resolvedRecipients(
             doctors: doctorContacts,
-            extraRecipientsText: executiveReportDelivery.extraRecipientsText
-        ).count
+            extraRecipientsText: executiveReportDelivery.extraRecipientsText,
+            isExcluded: activityResolver.isInactive
+        )
     }
+
+    private var monthlyExecutiveReportRecipientCount: Int { monthlyExecutiveReportRecipients.count }
 
     private var hasCurrentExecutiveReport: Bool {
         guard reportURL != nil else { return false }
@@ -202,7 +211,10 @@ struct DailySummaryView: View {
 
     private var weeklyStats: [DoctorWeeklyStat] {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
-        let grouped = Dictionary(grouping: weekRows, by: { normalizeDoctor($0.provider) })
+        let activity = activityResolver
+        let start = weekInterval.start
+        let activeRows = weekRows.filter { !activity.isHidden(providerName: $0.provider, periodStart: start) }
+        let grouped = Dictionary(grouping: activeRows, by: { normalizeDoctor($0.provider) })
         return grouped.map { doctor, items in
             let outgoing = items.filter { $0.direction.lowercased() == "outgoing" }.count
             let incoming = items.filter { $0.direction.lowercased() == "incoming" }.count
@@ -418,6 +430,10 @@ struct DailySummaryView: View {
                 didLoadStoredExecutivePeriod = true
                 reportPeriod = ExecutiveReportPeriod(rawValue: storedExecutiveReportPeriodRawValue) ?? .week
             }
+            .onChange(of: doctorActivity.entries) { _, _ in
+                reportURL = nil
+                executiveReportMailDraft = nil
+            }
             .onChange(of: reportPeriod) { _, newValue in
                 storedExecutiveReportPeriodRawValue = newValue.rawValue
             }
@@ -474,11 +490,13 @@ struct DailySummaryView: View {
             ReportValueRow(title: "New reworks", value: "\(reworks)")
         }
         ReportGroup(title: "Doctor workload", symbol: "stethoscope") {
-            if snapshot.doctorRows.isEmpty {
+            let activity = activityResolver
+            let visibleRows = snapshot.doctorRows.filter { !activity.isHidden(providerName: $0.doctorName, periodStart: day) }
+            if visibleRows.isEmpty {
                 Text("No doctor activity matched the current daily filter.")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(snapshot.doctorRows) { row in
+                ForEach(visibleRows) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.doctorName)
                             .font(.headline)
@@ -792,8 +810,10 @@ struct DailySummaryView: View {
         let stats = weeklyStats
         VStack(alignment: .leading, spacing: 16) {
             if stats.isEmpty {
-                Text("No weekly case activity.")
-                    .foregroundStyle(.secondary)
+                if weekRows.isEmpty {
+                    Text("No weekly case activity.")
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 ForEach(stats) { row in
                     VStack(alignment: .leading, spacing: 4) {
@@ -1015,7 +1035,9 @@ struct DailySummaryView: View {
         let start = weekInterval.start.formatted(date: .abbreviated, time: .omitted)
         let end = Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted)
 
-        if stats.isEmpty {
+        let activity = activityResolver
+        let hiddenCount = weekRows.filter { activity.isHidden(providerName: $0.provider, periodStart: weekInterval.start) }.count
+        if stats.isEmpty && hiddenCount == 0 {
             return """
 Weekly CDL Update (\(start) - \(end))
 
@@ -1037,6 +1059,9 @@ No case activity recorded this week.
                 }
             }
             body.append("")
+        }
+        if hiddenCount > 0 {
+            body.append("Inactive doctors not listed: \(hiddenCount) case\(hiddenCount == 1 ? "" : "s").")
         }
         return body.joined(separator: "\n")
     }
@@ -1075,11 +1100,7 @@ No case activity recorded this week.
             return
         }
 
-        let recipients = ExecutiveReportDeliverySettingsService.resolvedRecipients(
-            doctors: doctorContacts,
-            extraRecipientsText: executiveReportDelivery.extraRecipientsText
-        )
-        guard !recipients.isEmpty else {
+        guard monthlyExecutiveReportRecipientCount > 0 else {
             reportErrorMessage = "Add doctor contact emails or executive report recipients in Settings before emailing the monthly report."
             return
         }
@@ -1100,6 +1121,11 @@ No case activity recorded this week.
                 let url = try await exportExecutiveReport(period: period, anchorDate: anchorDate)
                 reportPeriod = period
                 keepGeneratedExecutiveReport(url, period: period, anchorDate: anchorDate)
+                let recipients = monthlyExecutiveReportRecipients
+                guard !recipients.isEmpty else {
+                    reportErrorMessage = "No eligible recipients remain for the monthly report."
+                    return
+                }
                 executiveReportMailDraft = ExecutiveReportMailDraft(
                     period: period,
                     anchorDate: anchorDate,
@@ -1136,7 +1162,8 @@ No case activity recorded this week.
             rows: rows,
             labRows: labRows,
             period: period,
-            anchorDate: anchorDate
+            anchorDate: anchorDate,
+            doctorActivity: activityResolver
         )
     }
 

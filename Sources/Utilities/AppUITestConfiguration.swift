@@ -96,6 +96,19 @@ enum AppUITestConfiguration {
         "WebCDLSyncBackgroundUploadRetryEnabled"
     ]
 
+    static var usesDoctorActivityData: Bool {
+        isEnabled && ProcessInfo.processInfo.arguments.contains("--doctor-activity-ui-tests")
+    }
+
+    static let doctorActivityDefaults: UserDefaults = {
+        let suite = "ClinicCaseManager.DoctorActivityUITests"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            preconditionFailure("Could not create isolated doctor activity UI-test settings.")
+        }
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }()
+
     static var usesLabDoctorPickerData: Bool {
         isEnabled && ProcessInfo.processInfo.arguments.contains("--lab-doctor-picker-ui-tests")
     }

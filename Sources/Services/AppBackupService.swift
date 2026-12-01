@@ -740,6 +740,7 @@ private struct WebImportMetadataPayload: Codable {
 // Select operational preferences explicitly. The export never reads Keychain items,
 // OIDC sessions, token-store values, or Web Sync connection settings.
 private struct BackupSettings: Codable {
+    var inactiveDoctors: [InactiveDoctorEntry]?
     var panColors: [LabDoctorPanColorMapping]?
     var turnaroundRules: CDLTurnaroundPolicyService.BackupSettings?
     var labSettings: LabSettingsService.BackupSettings?
@@ -755,7 +756,9 @@ private struct BackupSettings: Codable {
     static func snapshot() -> BackupSettings {
         let lab = LabSettingsService.shared
         let doctor = DoctorReportDeliverySettingsService.shared
+        let activity = DoctorActivityStore.shared
         return BackupSettings(
+            inactiveDoctors: activity.hasLoadFailure ? nil : activity.entries,
             panColors: lab.doctorPanColorMappings,
             turnaroundRules: CDLTurnaroundPolicyService.shared.backupSettings,
             labSettings: lab.backupSettings,
@@ -769,6 +772,7 @@ private struct BackupSettings: Codable {
     }
 
     func restore(restoreLabSettings: Bool) {
+        if let inactiveDoctors { DoctorActivityStore.shared.replace(inactiveDoctors) }
         if restoreLabSettings {
             LabSettingsService.shared.restoreBackupSettings(labSettings, panColors: panColors)
         }

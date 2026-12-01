@@ -2,48 +2,51 @@ import Foundation
 import SwiftData
 
 enum DoctorContactSyncService {
-    static func backfillFromCases(in context: ModelContext) -> Int {
+    static func backfillFromCases(in context: ModelContext, clinic: ClinicSettingsCache = .shared) -> Int {
         // Case-derived placeholders must not recreate contacts the clinic removed.
-        guard !ClinicSettingsCache.shared.state.hasContactAuthority else { return 0 }
+        guard !clinic.state.hasContactAuthority else { return 0 }
         do {
             let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
 
-            var existing = Set(contacts.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
-            var created = 0
-
-            for provider in candidateProviderNames(from: rows) {
-                let normalized = DoctorDailyReportService.doctorIdentityKey(provider)
-                guard !normalized.isEmpty else { continue }
-                guard !existing.contains(normalized) else { continue }
-                // Reports already route this spelling (e.g. "Tran") to an existing
-                // doctor. A new email-less contact would match it exactly, take the
-                // cases, and drop them from the emailed report.
-                guard !contacts.contains(where: {
-                    DoctorDailyReportService.caseMatchesDoctor(providerName: provider, doctor: $0, allDoctors: contacts)
-                }) else { continue }
-
-                let contact = DoctorContact(
-                    name: provider,
-                    emailTo: "",
-                    sendDailyReport: true,
-                    preferredTimezone: "America/Chicago"
-                )
-                context.insert(contact)
-                existing.insert(normalized)
-                created += 1
+            // Kept inactive contacts participate in routing just like active contacts.
+            let candidates = backfillCandidates(providers: rows.map(\.provider), contacts: contacts)
+            for candidate in candidates {
+                context.insert(DoctorContact(
+                    name: candidate.name, emailTo: "", sendDailyReport: true, preferredTimezone: "America/Chicago"
+                ))
             }
 
-            if created > 0 {
-                try context.save()
-            }
-            return created
+            if !candidates.isEmpty { try context.save() }
+            return candidates.count
         } catch {
             return 0
         }
     }
 
-    private static func candidateProviderNames(from rows: [CDLCaseLog]) -> [String] {
+    struct BackfillCandidate {
+        let name: String
+        let caseCount: Int
+    }
+
+    static func historyRecreatedByRemoving(
+        _ contact: DoctorContact, providers: [String], contacts: [DoctorContact]
+    ) -> [BackfillCandidate] {
+        let existing = Set(backfillCandidates(providers: providers, contacts: contacts).map {
+            DoctorActivityResolver.identityKey($0.name)
+        })
+        return backfillCandidates(providers: providers, contacts: contacts.filter { $0.id != contact.id })
+            .filter { !existing.contains(DoctorActivityResolver.identityKey($0.name)) }
+    }
+
+    static func wouldBackfillName(_ name: String, providers: [String], contacts: [DoctorContact]) -> Bool {
+        let key = DoctorActivityResolver.identityKey(name)
+        let spellings = providers.filter { DoctorActivityResolver.identityKey($0) == key }
+        return !backfillCandidates(providers: spellings, contacts: contacts).isEmpty
+    }
+
+    static func backfillCandidates(providers: [String], contacts: [DoctorContact]) -> [BackfillCandidate] {
+        let existing = Set(contacts.map { DoctorActivityResolver.identityKey($0.name) })
         let ignored: Set<String> = [
             "",
             "-",
@@ -56,22 +59,26 @@ enum DoctorContactSyncService {
             "PROVIDER"
         ]
 
-        var firstDisplayNameByNormalized: [String: String] = [:]
-        for row in rows {
-            let display = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names: [String: BackfillCandidate] = [:]
+        for provider in providers {
+            let display = provider.trimmingCharacters(in: .whitespacesAndNewlines)
             if display.isEmpty { continue }
             let normalized = DoctorDailyReportService.doctorIdentityKey(display)
-            if ignored.contains(normalized) { continue }
-            if let existing = firstDisplayNameByNormalized[normalized] {
-                firstDisplayNameByNormalized[normalized] = preferredDisplayName(existing, display)
-            } else {
-                firstDisplayNameByNormalized[normalized] = display
-            }
+            guard !ignored.contains(normalized), !existing.contains(normalized) else { continue }
+            let prior = names[normalized]
+            names[normalized] = BackfillCandidate(
+                name: prior.map { preferredDisplayName($0.name, display) } ?? display,
+                caseCount: (prior?.caseCount ?? 0) + 1
+            )
         }
 
-        return firstDisplayNameByNormalized
-            .values
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        return names.values.filter { candidate in
+            // An exact placeholder would take cases away from their current report route.
+            !contacts.contains {
+                DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: contacts)
+            }
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private static func preferredDisplayName(_ lhs: String, _ rhs: String) -> String {

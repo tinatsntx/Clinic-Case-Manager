@@ -170,6 +170,24 @@ final class AppContainerBootstrap {
             }
             try testContainer.mainContext.save()
         }
+        if AppUITestConfiguration.usesDoctorActivityData {
+            let date = Date(timeIntervalSince1970: 1_790_000_000)
+            for (id, name) in [
+                ("00000000-0000-4000-8000-000000000481", "Dr Aster Quill"),
+                ("00000000-0000-4000-8000-000000000482", "Dr Soren Flint")
+            ] {
+                testContainer.mainContext.insert(DoctorContact(
+                    id: UUID(uuidString: id)!, name: name, emailTo: "", createdAt: date, updatedAt: date
+                ))
+            }
+            testContainer.mainContext.insert(CDLCaseLog(
+                id: UUID(uuidString: "00000000-0000-4000-8000-000000000483")!, date: date,
+                direction: "Outgoing", status: "completed", provider: "Dr Aster Quill",
+                patientId: "FICTIONAL, F4810", caseType: "Crown", sentToCdlAt: date, completedAt: date,
+                docCaseId: "SYN-4810"
+            ))
+            try testContainer.mainContext.save()
+        }
         if AppUITestConfiguration.usesPopulatedSyntheticData {
             try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
         }

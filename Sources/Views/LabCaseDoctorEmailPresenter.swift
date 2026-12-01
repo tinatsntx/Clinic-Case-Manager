@@ -10,6 +10,7 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
         let row: LabWorkLog
         let completionAt: Date?
         let auditActor: CaseLabAuditActor
+        let isInactiveDoctor: Bool
     }
     struct ContactEditor: Identifiable {
         let id = UUID()
@@ -51,7 +52,9 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
             switch LabCaseDoctorEmailService.recipientResolution(for: row, contacts: contacts) {
             case let .ready(contact, to, cc):
                 let draft = LabCaseDoctorEmailService.draft(for: row, to: to, cc: cc, taskLabel: taskLabel, technicianName: technicianName, timeZone: contact.preferredTimeZoneValue)
-                composer = Composer(draft: draft, row: row, completionAt: row.completedAt, auditActor: auditActor)
+                let isInactive = DoctorActivityStore.shared.resolver(contacts: contacts).isInactive(contact)
+                composer = Composer(draft: draft, row: row, completionAt: row.completedAt, auditActor: auditActor,
+                                    isInactiveDoctor: isInactive)
             case let .noContact(doctorName):
                 problem = Problem(message: "No doctor contact matches \(doctorName). Add a contact, then tap Email doctor again.", initialName: doctorName)
             case let .noEmail(contact):
@@ -121,9 +124,17 @@ private struct LabCaseDoctorEmailModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.composer, onDismiss: { presenter.composerDismissed() }) { item in
-                LabCaseDoctorMailComposeView(draft: item.draft) { result, error in
-                    presenter.mailFinished(result, error: error, composer: item, context: modelContext)
-                }.interactiveDismissDisabled()
+                VStack(spacing: 0) {
+                    if item.isInactiveDoctor {
+                        Label("Inactive doctor", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .padding(8)
+                    }
+                    LabCaseDoctorMailComposeView(draft: item.draft) { result, error in
+                        presenter.mailFinished(result, error: error, composer: item, context: modelContext)
+                    }
+                }
+                .interactiveDismissDisabled()
             }
             .sheet(item: $presenter.contactEditor, onDismiss: { presenter.finish() }) { item in
                 DoctorContactEditorSheet(doctor: item.contact, initialName: item.initialName)

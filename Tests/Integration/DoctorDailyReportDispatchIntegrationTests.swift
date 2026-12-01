@@ -2,6 +2,36 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
+
+    func testActivityToggleInvalidatesDispatchCacheWithoutUpdatingDoctor() throws {
+        let doctor = DoctorContact(name: "Dr Ash Valence", emailTo: "ash@example.test")
+        let contacts = [doctor]
+        let originalTimestamp = doctor.updatedAt
+        let row = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: doctor.name,
+                             patientId: "TEST, F0001", caseType: "Crown")
+        let suite = "DoctorDispatchActivityTests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DoctorActivityStore(defaults: defaults)
+        let cache = DoctorDailyReportDispatchModelCache<[DoctorDailyReportSnapshot]>()
+        let reportDate = Date(timeIntervalSince1970: 1_790_000_000)
+        func snapshots() -> [DoctorDailyReportSnapshot] {
+            cache.model(for: 1, activityEntries: store.entries) {
+                DoctorDailyReportService.buildSendableSnapshots(
+                    doctors: contacts, cases: [row], logs: [], reportDate: reportDate, resendOverride: false,
+                    isInactive: store.resolver(contacts: contacts).isInactive
+                )
+            }
+        }
+
+        XCTAssertEqual(snapshots().map(\.doctor.id), [doctor.id])
+        store.setInactive(true, contact: doctor, contacts: contacts, at: reportDate)
+        XCTAssertEqual(doctor.updatedAt, originalTimestamp)
+        XCTAssertTrue(snapshots().isEmpty)
+        store.setInactive(false, contact: doctor, contacts: contacts)
+        XCTAssertEqual(snapshots().map(\.doctor.id), [doctor.id])
+    }
+
     func testBuildSendableSnapshotsReturnsOnlyEligibleDoctorsWithCases() {
         let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
 
@@ -27,7 +57,8 @@ final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
             cases: cases,
             logs: [sentLogForA],
             reportDate: reportDate,
-            resendOverride: false
+            resendOverride: false,
+            isInactive: { _ in false }
         )
 
         XCTAssertEqual(withoutOverride.map { $0.doctor.name }, ["Dr B"])
@@ -37,7 +68,8 @@ final class DoctorDailyReportDispatchIntegrationTests: XCTestCase {
             cases: cases,
             logs: [sentLogForA],
             reportDate: reportDate,
-            resendOverride: true
+            resendOverride: true,
+            isInactive: { _ in false }
         )
 
         XCTAssertEqual(Set(withOverride.map { $0.doctor.name }), Set(["Dr A", "Dr B"]))

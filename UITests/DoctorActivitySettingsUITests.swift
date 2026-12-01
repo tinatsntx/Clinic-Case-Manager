@@ -1,0 +1,92 @@
+import XCTest
+
+@MainActor
+final class DoctorActivitySettingsUITests: XCTestCase {
+    private let withHistory = "Dr Aster Quill"
+    private let withoutHistory = "Dr Soren Flint"
+
+    func testMarkInactiveMovesContactAndKeepsOneRowAfterReopeningSettings() {
+        let app = launch()
+        defer { app.terminate() }
+        let toggle = app.switches["settings.doctor.active.\(withHistory)"]
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.tap()
+        let dialog = app.sheets["Mark doctor inactive?"]
+        XCTAssertTrue(dialog.buttons["Mark Inactive"].waitForExistence(timeout: 5))
+        dialog.buttons["Mark Inactive"].tap()
+
+        expandInactiveGroup(in: app)
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        reopenDoctorSettings(in: app)
+        if !toggle.exists { expandInactiveGroup(in: app) }
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(app.switches.matching(identifier: "settings.doctor.active.\(withHistory)").count, 1)
+    }
+
+    func testHistoryDeleteOffersInactivationAndNoHistoryDeleteStaysGone() {
+        let app = launch()
+        defer { app.terminate() }
+        let historyDelete = app.buttons["settings.doctor.delete.\(withHistory)"]
+        reveal(historyDelete, in: app)
+        historyDelete.tap()
+        let dialog = app.sheets["Mark doctor inactive?"]
+        XCTAssertTrue(dialog.buttons["Mark Inactive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(dialog.buttons["Cancel"].exists)
+        XCTAssertEqual(dialog.buttons.count, 2)
+        XCTAssertTrue(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1 case")).firstMatch.exists)
+        dialog.buttons["Mark Inactive"].tap()
+
+        let noHistoryDelete = app.buttons["settings.doctor.delete.\(withoutHistory)"]
+        reveal(noHistoryDelete, in: app)
+        noHistoryDelete.tap()
+        let deleted = app.staticTexts["Doctor contact deleted."]
+        reveal(deleted, in: app)
+        reopenDoctorSettings(in: app)
+        let retainedToggle = app.switches["settings.doctor.active.\(withHistory)"]
+        if !retainedToggle.exists { expandInactiveGroup(in: app) }
+        reveal(retainedToggle, in: app)
+        XCTAssertEqual(retainedToggle.value as? String, "0")
+        XCTAssertFalse(noHistoryDelete.exists)
+        XCTAssertFalse(app.staticTexts[withoutHistory].exists)
+    }
+
+    private func launch() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--caseproof-ui-tests", "--doctor-activity-ui-tests"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
+        reveal(app.buttons["dashboard.metric.equipment"], in: app)
+        app.buttons["dashboard.metric.equipment"].tap()
+        openDoctorSettings(in: app)
+        return app
+    }
+
+    private func reopenDoctorSettings(in app: XCUIApplication) {
+        app.navigationBars["Doctors"].buttons.firstMatch.tap()
+        openDoctorSettings(in: app)
+    }
+
+    private func openDoctorSettings(in app: XCUIApplication) {
+        let link = app.descendants(matching: .any)["settings.doctors"].firstMatch
+        reveal(link, in: app)
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Doctors"].waitForExistence(timeout: 5))
+    }
+
+    private func expandInactiveGroup(in app: XCUIApplication) {
+        let group = app.descendants(matching: .any)["settings.doctor.inactiveGroup"].firstMatch
+        reveal(group, in: app)
+        XCTAssertTrue(group.label.contains("Inactive doctors (1)") || app.staticTexts["Inactive doctors (1)"].exists)
+        group.tap()
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !element.isHittable { app.swipeDown() }
+        XCTAssertTrue(element.isHittable, "Could not reach \(element)", file: file, line: line)
+    }
+}

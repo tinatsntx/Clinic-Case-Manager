@@ -61,18 +61,23 @@ enum ExecutiveReportPeriod: String, CaseIterable, Identifiable {
 }
 
 enum ExecutiveReportPDFService {
-    static func executiveBrief(rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date) -> String {
+    static func executiveBrief(
+        rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date,
+        doctorActivity: DoctorActivityResolver
+    ) -> String {
         let calendar = Calendar.current
         let current = Snapshot(rows: rows, interval: period.interval(anchorDate: anchorDate, calendar: calendar))
         let previous = Snapshot(rows: rows, interval: period.previousInterval(anchorDate: anchorDate, calendar: calendar))
         let currentInterval = period.interval(anchorDate: anchorDate, calendar: calendar)
-        let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: currentInterval)
+        let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: currentInterval) {
+            doctorActivity.isHidden(providerName: $0, periodStart: currentInterval.start)
+        }
         let labSnapshot = LabSnapshot(rows: labRows, interval: currentInterval)
         let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
         let highlights = buildHighlights(
             current: current,
             previous: previous,
-            topProvider: providerRows.first { $0.cdlCreated > 0 }
+            topProvider: providerRows.visible.first { $0.cdlCreated > 0 }
         )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
@@ -93,7 +98,10 @@ enum ExecutiveReportPDFService {
         return lines.joined(separator: "\n")
     }
 
-    static func export(rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date) throws -> URL {
+    static func export(
+        rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date,
+        doctorActivity: DoctorActivityResolver
+    ) throws -> URL {
         let calendar = Calendar.current
         let interval = period.interval(anchorDate: anchorDate, calendar: calendar)
         let previousInterval = period.previousInterval(anchorDate: anchorDate, calendar: calendar)
@@ -102,7 +110,12 @@ enum ExecutiveReportPDFService {
         let previous = Snapshot(rows: rows, interval: previousInterval)
         let labSnapshot = LabSnapshot(rows: labRows, interval: interval)
         let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
-        let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: interval)
+        let isHiddenDoctor: (String) -> Bool = {
+            doctorActivity.isHidden(providerName: $0, periodStart: interval.start)
+        }
+        let providerRows = OperationalReportingService.buildProviderRows(
+            cdlRows: rows, labRows: labRows, interval: interval, isHiddenDoctor: isHiddenDoctor
+        )
         let cdlInAddendumRows = buildCDLInAddendumRows(rows: rows, interval: interval)
         let caseTypeStats = buildCaseTypeStats(from: current)
         let labTaskMix = OperationalReportingService.groupedCounts(
@@ -115,7 +128,7 @@ enum ExecutiveReportPDFService {
         let highlights = buildHighlights(
             current: current,
             previous: previous,
-            topProvider: providerRows.first { $0.cdlCreated > 0 }
+            topProvider: providerRows.visible.first { $0.cdlCreated > 0 }
         )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
@@ -290,7 +303,7 @@ enum ExecutiveReportPDFService {
                     MetricCard(
                         title: "Provider Request Volume",
                         value: "\(combinedSnapshot.providerRequestVolume)",
-                        subtitle: "Doctors with recorded work"
+                        subtitle: "All doctors, including inactive"
                     )
                 ])
             }
@@ -302,17 +315,23 @@ enum ExecutiveReportPDFService {
             builder.drawBullets(actionItems)
 
             builder.drawSectionTitle("Provider Workload")
-            if providerRows.isEmpty {
-                builder.drawParagraph("No provider activity recorded in this period.")
+            if providerRows.visible.isEmpty {
+                builder.drawParagraph(providerRows.hidden.isEmpty
+                    ? "No provider activity recorded in this period."
+                    : "No activity for providers listed individually in this period.")
             } else {
                 builder.drawParagraph("Sorted by CDL In, highest first. CDL In counts cases whose Sent to CDL date falls inside this report period.")
                 builder.drawParagraph("CDL Pts counts distinct valid patient IDs among CDL In only. ID Gaps counts CDL In cases whose patient ID could not be verified; those cases do not inflate CDL Pts. Lab activity remains separate. Rework is included in CDL In. A duplicate case number counts once.")
-                let rows = providerWorkloadTableRows(providerRows)
+                let rows = providerWorkloadTableRows(providerRows.visible)
                 builder.drawTable(
                     headers: ["Doctor", "CDL Pts", "ID Gaps", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
                     rows: rows,
                     columnWidths: [92, 48, 48, 44, 48, 50, 44, 50, 44, 68]
                 )
+            }
+
+            if let footnote = inactiveProviderFootnote(providerRows.hidden) {
+                builder.drawParagraph(footnote)
             }
 
             builder.drawSectionTitle("Task Mix / Case Mix")
@@ -350,41 +369,46 @@ enum ExecutiveReportPDFService {
             if riskCases.isEmpty {
                 builder.drawParagraph("No overdue or needs-review open cases in this reporting window.")
             } else {
-                let rows = riskCases.prefix(12).map { item in
-                    [
-                        item.sourceLabel,
-                        item.referenceLabel,
-                        item.doctorName,
-                        item.riskLabel,
-                        item.nextAction
-                    ]
+                let displayedRisks = riskCases.prefix(12)
+                let activeRows = displayedRisks.filter { !isHiddenDoctor($0.doctorName) }
+                let inactiveRows = displayedRisks.filter { isHiddenDoctor($0.doctorName) }
+                for (inactive, group) in [(false, activeRows), (true, inactiveRows)] where !group.isEmpty {
+                    if inactive { builder.drawSectionTitle("Inactive doctors") }
+                    let rows = group.map { item in
+                        [item.sourceLabel, item.referenceLabel, item.doctorName, item.riskLabel, item.nextAction]
+                    }
+                    builder.drawTable(
+                        headers: ["Source", "Item", "Doctor", "Risk", "Suggested Action"],
+                        rows: rows,
+                        columnWidths: [64, 142, 108, 90, 132]
+                    )
                 }
-                builder.drawTable(
-                    headers: ["Source", "Item", "Doctor", "Risk", "Suggested Action"],
-                    rows: rows,
-                    columnWidths: [64, 142, 108, 90, 132]
-                )
             }
 
             if !cdlInAddendumRows.isEmpty {
                 builder.startNewPage()
                 builder.drawSectionTitle("CDL In Addendum")
-                builder.drawParagraph("These are the case-level source rows behind Provider Workload > CDL In. A case is counted here only when its Sent to CDL date falls inside this report period.")
-                let rows = cdlInAddendumRows.map { item in
-                    [
-                        item.doctorName,
-                        reportCompactDateString(item.sentToCdlAt),
-                        reportCompactDateString(item.enteredAt),
-                        item.caseNumber,
-                        item.patientID,
-                        item.caseType
-                    ]
+                builder.drawParagraph("These case-level rows show work sent to CDL during this report period. Cases for doctors excluded from Provider Workload are grouped under Inactive doctors.")
+                let activeRows = cdlInAddendumRows.filter { !isHiddenDoctor($0.doctorName) }
+                let inactiveRows = cdlInAddendumRows.filter { isHiddenDoctor($0.doctorName) }
+                for (inactive, group) in [(false, activeRows), (true, inactiveRows)] where !group.isEmpty {
+                    if inactive { builder.drawSectionTitle("Inactive doctors") }
+                    let rows = group.map { item in
+                        [
+                            item.doctorName,
+                            reportCompactDateString(item.sentToCdlAt),
+                            reportCompactDateString(item.enteredAt),
+                            item.caseNumber,
+                            item.patientID,
+                            item.caseType
+                        ]
+                    }
+                    builder.drawTable(
+                        headers: ["Doctor", "Sent", "Entered", "Case #", "Patient ID", "Case Type"],
+                        rows: rows,
+                        columnWidths: [84, 56, 56, 90, 150, 100]
+                    )
                 }
-                builder.drawTable(
-                    headers: ["Doctor", "Sent", "Entered", "Case #", "Patient ID", "Case Type"],
-                    rows: rows,
-                    columnWidths: [84, 56, 56, 90, 150, 100]
-                )
             }
 
             builder.drawFooter(
@@ -393,6 +417,20 @@ enum ExecutiveReportPDFService {
         }
 
         return url
+    }
+
+    private static func inactiveProviderFootnote(_ rows: [ProviderOperationalRow]) -> String? {
+        guard !rows.isEmpty else { return nil }
+        let counts: [(KeyPath<ProviderOperationalRow, Int>, String)] = [
+            (\.cdlCreated, "CDL In"), (\.cdlCompleted, "CDL Done"),
+            (\.labReceived, "lab received"), (\.labCompleted, "lab completed"),
+            (\.openTotal, "open"), (\.overdueTotal, "overdue")
+        ]
+        let activity = counts.compactMap { key, label -> String? in
+            let count = rows.reduce(0) { $0 + $1[keyPath: key] }
+            return count > 0 ? "\(count) \(label)" : nil
+        }.joined(separator: ", ")
+        return "Inactive doctors not listed: \(activity) (included in clinic totals). Workload and clinic totals use different counting rules."
     }
 
     private static func timestampForFilename(_ date: Date) -> String {

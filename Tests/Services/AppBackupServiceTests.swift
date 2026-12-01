@@ -4,6 +4,47 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class AppBackupServiceTests: XCTestCase {
+
+    func testV6BackupActivityKeyRoundTripsAndMissingKeyKeepsCurrentPreferences() throws {
+        let activity = DoctorActivityStore.shared
+        let original = activity.entries
+        defer { activity.replace(original) }
+        let contact = DoctorContact(name: "Dr Briar Elm", emailTo: "briar@example.test")
+        let current = InactiveDoctorEntry(contactID: nil, identityKey: "LUMEN WREN", displayName: "Dr Lumen Wren",
+                                          markedInactiveAt: Date(timeIntervalSince1970: 1_790_000_001))
+        activity.replace([])
+        activity.setInactive(true, contact: contact, contacts: [contact], at: Date(timeIntervalSince1970: 1_790_000_000))
+        let backedUp = activity.entries
+        let auditDirectory = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: auditDirectory) }
+        let source = ModelContext(try makeContainer())
+        source.insert(contact)
+        try source.save()
+        let package = try BackupTestFixture.export(in: source, auditDirectory: auditDirectory)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let data = try BackupTestFixture.metadata(in: package)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(payload["schemaVersion"] as? Int, 6)
+        var settings = try XCTUnwrap(payload["settings"] as? [String: Any])
+        XCTAssertEqual((settings["inactiveDoctors"] as? [[String: Any]])?.first?["identityKey"] as? String, "BRIAR ELM")
+
+        let destination = ModelContext(try makeContainer())
+        activity.replace([current])
+        try BackupTestFixture.restore(from: package, in: destination, restoreLabSettings: false, auditDirectory: auditDirectory)
+        XCTAssertEqual(activity.entries, backedUp)
+        let contacts = try destination.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(contacts.map(\.id), [contact.id])
+        XCTAssertTrue(activity.resolver(contacts: contacts).isInactive(try XCTUnwrap(contacts.first)))
+
+        settings.removeValue(forKey: "inactiveDoctors")
+        payload["settings"] = settings
+        let older = try BackupTestFixture.plaintextV6(metadata: payload)
+        defer { AppBackupService.cleanupPreparedBackup(at: older) }
+        activity.replace([current])
+        try BackupTestFixture.restore(from: older, in: destination, restoreLabSettings: false, auditDirectory: auditDirectory)
+        XCTAssertEqual(activity.entries, [current])
+    }
+
     func testRestoreNormalizesOnlyFourDecimalDigitsInLegacyPatientSuffixes() throws {
         let source = ModelContext(try makeContainer())
         let suffixes = [("١２३4", "1234"), ("98-76", "98-76"), ("１２３４５", "１２３４５"), ("①②③④", "①②③④")]

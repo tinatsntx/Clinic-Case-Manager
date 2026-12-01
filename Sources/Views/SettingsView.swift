@@ -105,6 +105,7 @@ struct SettingsView: View {
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
@@ -143,6 +144,23 @@ struct SettingsView: View {
     @State private var doctorContactMessage: String?
     @State private var doctorContactMessageIsError: Bool = false
     @State private var doctorContactSearch: String = ""
+    @State private var showInactiveDoctors = false
+    @State private var inactivityRequest: DoctorInactivityRequest?
+
+    private struct DoctorInactivityRequest {
+        let doctor: DoctorContact
+        let names: [String]
+        let historyCount: Int
+        let variants: [(doctor: DoctorContact, caseCount: Int)]
+
+        var message: String {
+            let group = names.joined(separator: ", ")
+            let explanation = historyCount > 0
+                ? "Deleting would recreate contacts from \(historyCount) case\(historyCount == 1 ? "" : "s"). "
+                : ""
+            return "\(explanation)Mark \(group) inactive?"
+        }
+    }
     @State private var newCDLTurnaroundCaseType: String = ""
     @State private var cdlTurnaroundMessage: String?
     @State private var operationalAssetMessage: String?
@@ -238,8 +256,12 @@ struct SettingsView: View {
         }
     }
 
+    private var activityResolver: DoctorActivityResolver {
+        doctorActivity.resolver(contacts: doctorContacts)
+    }
+
     private var duplicateDoctorSuggestions: [DoctorDuplicateSuggestion] {
-        DoctorContactDedupeService.suggestions(from: doctorContacts).filter {
+        DoctorContactDedupeService.suggestions(from: doctorContacts, activity: activityResolver).filter {
             !clinicSettings.manages($0.primary) && !$0.primary.isPendingClinicRemoval &&
                 !clinicSettings.manages($0.duplicate) && !$0.duplicate.isPendingClinicRemoval
         }
@@ -282,10 +304,28 @@ struct SettingsView: View {
             casePhotoStorageLocation = ImageStorageService.shared.storageLocation
             refreshCasePhotoStorageUsage()
             let created = DoctorContactSyncService.backfillFromCases(in: modelContext)
+            if let contacts = try? modelContext.fetch(FetchDescriptor<DoctorContact>()) {
+                doctorActivity.reconcile(contacts: contacts)
+            }
             if created > 0 {
                 doctorContactMessageIsError = false
                 doctorContactMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from existing cases. Add emails to enable delivery."
             }
+        }
+        .confirmationDialog(
+            "Mark doctor inactive?",
+            isPresented: Binding(get: { inactivityRequest != nil }, set: { if !$0 { inactivityRequest = nil } }),
+            titleVisibility: .visible,
+            presenting: inactivityRequest
+        ) { request in
+            if request.historyCount == 0, !request.variants.isEmpty {
+                let variants = request.variants.map { "\($0.doctor.name) (\($0.caseCount))" }.joined(separator: ", ")
+                Button("Mark Inactive, including \(variants)") { markDoctorInactive(request, includingVariants: true) }
+            }
+            Button("Mark Inactive") { markDoctorInactive(request, includingVariants: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            Text(request.message)
         }
         .sheet(isPresented: $showDoctorEditor, onDismiss: {
             selectedDoctorForEdit = nil
@@ -418,6 +458,7 @@ struct SettingsView: View {
             NavigationLink(value: SettingsRoute.doctors) {
                 SettingsDirectoryRow(route: .doctors, detail: "\(doctorContacts.count) contact\(doctorContacts.count == 1 ? "" : "s")")
             }
+            .accessibilityIdentifier("settings.doctors")
             NavigationLink(value: SettingsRoute.equipment) {
                 SettingsDirectoryRow(route: .equipment, detail: "\(operationalDueNowCount) due now")
             }
@@ -768,7 +809,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else {
-                Text("Monthly report email includes every doctor contact with Email To, plus these extra recipients.")
+                Text("Monthly report email includes every active doctor contact with Email To, plus these extra recipients.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -917,56 +958,35 @@ struct SettingsView: View {
     }
 
     private var doctorContactsSection: some View {
-        Section("Doctor contacts") {
+        let activity = activityResolver
+        let inactive = filteredDoctorContacts.filter { activity.isInactive($0) }
+        let active = filteredDoctorContacts.filter { !activity.isInactive($0) }
+
+        return Section("Doctor contacts") {
             TextField("Search doctor contacts", text: $doctorContactSearch)
                 .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("settings.doctor.search")
 
-            if filteredDoctorContacts.isEmpty {
+            if doctorActivity.hasLoadFailure {
+                Text(DoctorActivityStore.loadWarning)
+                    .font(.caption)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
+            if active.isEmpty && inactive.isEmpty {
                 Text(doctorContacts.isEmpty ? "No doctor contacts yet. Add each doctor and their report emails." : "No doctor contacts match your search.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(filteredDoctorContacts) { doctor in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(doctor.name).bold()
-                            Spacer()
-                            if !doctor.dailyReportEnabled {
-                                Text("Paused")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
-                            }
-                        }
-                        Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("CC: \(emailCC)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("Pan color: \(labSettings.panColor(for: doctor, clinic: clinicSettings) ?? "Not set")")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if let practice = doctor.practice {
-                            Text(practice).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        if doctor.isPendingClinicRemoval {
-                            Text(DoctorContact.removedByClinicReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
-                        } else if clinicSettings.state.hasContactAuthority, let reviewReason = doctor.clinicReviewReason {
-                            Text(reviewReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
-                        }
-                        if clinicSettings.manages(doctor) || clinicSettings.managesPanColor(doctor) {
-                            Text("Set by clinic admin").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        doctorContactActions(for: doctor)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+            }
+            ForEach(active) { doctor in
+                doctorContactRow(doctor, inactive: false)
+            }
+            if !inactive.isEmpty {
+                DisclosureGroup("Inactive doctors (\(inactive.count))", isExpanded: $showInactiveDoctors) {
+                    ForEach(inactive) { doctor in
+                        doctorContactRow(doctor, inactive: true)
                     }
-                    .padding(.vertical, 4)
                 }
+                .accessibilityIdentifier("settings.doctor.inactiveGroup")
             }
 
             let duplicateColors = duplicateCasePanColorNames
@@ -987,6 +1007,60 @@ struct SettingsView: View {
                     .foregroundStyle(doctorContactMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
             }
         }
+    }
+
+    private func doctorContactRow(_ doctor: DoctorContact, inactive: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(doctor.name).bold()
+                Spacer()
+                if inactive || !doctor.dailyReportEnabled {
+                    Text(inactive ? "Inactive" : "Paused")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
+                }
+            }
+            Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("CC: \(emailCC)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Text("Pan color: \(labSettings.panColor(for: doctor, clinic: clinicSettings) ?? "Not set")")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if let practice = doctor.practice {
+                Text(practice).font(.caption2).foregroundStyle(.secondary)
+            }
+            if doctor.isPendingClinicRemoval {
+                Text(DoctorContact.removedByClinicReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else if clinicSettings.state.hasContactAuthority, let reviewReason = doctor.clinicReviewReason {
+                Text(reviewReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
+            if clinicSettings.manages(doctor) || clinicSettings.managesPanColor(doctor) {
+                Text("Set by clinic admin").font(.caption2).foregroundStyle(.secondary)
+            }
+            Toggle("Active", isOn: Binding(
+                get: { !activityResolver.isInactive(doctor) },
+                set: { active in
+                    if active {
+                        doctorActivity.setInactive(false, contact: doctor, contacts: doctorContacts)
+                    } else {
+                        requestInactivity(for: doctor)
+                    }
+                }
+            ))
+            .disabled(doctorActivity.hasLoadFailure)
+            .accessibilityIdentifier("settings.doctor.active.\(doctor.name)")
+            doctorContactActions(for: doctor)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(.vertical, 4)
     }
 
     private var doctorDuplicateReviewSection: some View {
@@ -1480,9 +1554,10 @@ struct SettingsView: View {
                 .disabled(!clinicSettings.canEditContact(doctor))
 
                 Button("Delete", role: .destructive) {
-                    deleteDoctorContact(doctor)
+                    requestDoctorDeletion(doctor)
                 }
-                .disabled(clinicSettings.manages(doctor))
+                .disabled(clinicSettings.manages(doctor) || doctorActivity.hasLoadFailure)
+                .accessibilityIdentifier("settings.doctor.delete.\(doctor.name)")
             }
         }
     }
@@ -1500,18 +1575,70 @@ struct SettingsView: View {
         }
     }
 
-    private func deleteDoctorContact(_ doctor: DoctorContact) {
-        guard !clinicSettings.manages(doctor), !doctor.isPendingClinicRemoval else { return }
+    private func requestDoctorDeletion(_ doctor: DoctorContact) {
+        guard !clinicSettings.manages(doctor), !doctor.isPendingClinicRemoval, !doctorActivity.hasLoadFailure else { return }
+        do {
+            let rows = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
+            let contacts = try modelContext.fetch(FetchDescriptor<DoctorContact>())
+            let history = DoctorContactSyncService.historyRecreatedByRemoving(
+                doctor, providers: rows.map(\.provider), contacts: contacts
+            )
+            let count = history.reduce(0) { $0 + $1.caseCount }
+            if count > 0 {
+                requestInactivity(for: doctor, historyCount: count)
+            } else {
+                try deleteDoctorContact(doctor, contacts: contacts)
+            }
+        } catch {
+            doctorContactMessageIsError = true
+            doctorContactMessage = "Could not check doctor history: \(error.localizedDescription)"
+        }
+    }
+
+    private func requestInactivity(for doctor: DoctorContact, historyCount: Int = 0) {
+        let key = DoctorActivityResolver.identityKey(doctor.name)
+        let names = doctorContacts.filter { DoctorActivityResolver.identityKey($0.name) == key }.map(\.name)
+        let variants = DoctorContactDedupeService.strayContacts(in: doctorContacts, activity: activityResolver)
+            .filter { DoctorActivityResolver.identityKey($0.doctor.name) == key }
+            .map { match in
+                (doctor: match.stray, caseCount: cdlRows.filter {
+                    DoctorDailyReportService.caseMatchesDoctor(providerName: $0.provider, doctor: match.stray, allDoctors: doctorContacts)
+                }.count)
+            }
+        inactivityRequest = DoctorInactivityRequest(
+            doctor: doctor, names: names.isEmpty ? [doctor.name] : names, historyCount: historyCount, variants: variants
+        )
+    }
+
+    private func markDoctorInactive(_ request: DoctorInactivityRequest, includingVariants: Bool) {
+        guard !request.doctor.isDeleted else { return }
+        let date = Date()
+        doctorActivity.setInactive(true, contact: request.doctor, contacts: doctorContacts, at: date)
+        if includingVariants {
+            for variant in request.variants where !variant.doctor.isDeleted {
+                doctorActivity.setInactive(true, contact: variant.doctor, contacts: doctorContacts, at: date)
+            }
+        }
+        doctorContactMessageIsError = false
+        doctorContactMessage = "Marked \(request.doctor.name) inactive."
+    }
+
+    private func deleteDoctorContact(_ doctor: DoctorContact, contacts: [DoctorContact]) throws {
+        if modelContext.hasChanges { try modelContext.save() }
         let deletedDoctorName = doctor.name
+        let id = doctor.id
+        let inactiveSince = doctorActivity.resolver(contacts: contacts).markedInactiveAt(for: doctor)
         modelContext.delete(doctor)
         do {
             try modelContext.save()
+            doctorActivity.retainDeletedContact(id: id, name: deletedDoctorName, inactiveSince: inactiveSince)
             labSettings.setPanColor("", forDoctorName: deletedDoctorName)
             labSettings.saveSettings()
             doctorContactMessageIsError = false
             doctorContactMessage = "Doctor contact deleted."
             AppHaptics.success()
         } catch {
+            modelContext.rollback()
             doctorContactMessageIsError = true
             doctorContactMessage = "Could not delete doctor contact: \(error.localizedDescription)"
             AppHaptics.error()

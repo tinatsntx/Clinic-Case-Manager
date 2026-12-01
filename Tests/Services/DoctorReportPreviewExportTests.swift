@@ -55,7 +55,8 @@ final class DoctorReportPreviewExportTests: XCTestCase {
                 cases: cases,
                 logs: [],
                 reportDate: reportDate,
-                resendOverride: false
+                resendOverride: false,
+                isInactive: { _ in false }
             )
         )
         let plan = CasePhotoReportPlanner.plan(
@@ -64,6 +65,7 @@ final class DoctorReportPreviewExportTests: XCTestCase {
             allDoctors: doctors,
             reportDate: report.reportDate,
             includeReportedOnReportDay: false,
+            doctorActivity: .init(entries: [], contacts: []),
             timeZone: timeZone
         )
         XCTAssertEqual(plan.included.map(\.caseNumber), ["CN-S1001", "CN-S1002", "CN-S1003", "CN-S1003", "CN-S2001"])

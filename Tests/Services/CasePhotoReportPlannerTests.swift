@@ -10,6 +10,23 @@ final class CasePhotoReportPlannerTests: XCTestCase {
     private let charlie = DoctorContact(name: "Dr Charlie", emailTo: "")
     private let delta = DoctorContact(name: "Dr Delta", emailTo: "delta@example.com", sendDailyReport: false)
 
+
+    func testInactiveDoctorPhotosWaitEvenWithStaleReportSectionAndStayUnmarked() {
+        let doctor = DoctorContact(name: "Dr Lumen Fable", emailTo: "lumen@example.test", sendDailyReport: false)
+        let row = makeCase(provider: doctor.name, caseNumber: "SYN-500")
+        addPhoto("synthetic.jpg", .received, at: makeDate(2026, 9, 28, 9, 0), to: row)
+        let entry = InactiveDoctorEntry(contactID: doctor.id, identityKey: "LUMEN FABLE",
+                                        displayName: doctor.name, markedInactiveAt: .distantPast)
+        let plan = CasePhotoReportPlanner.plan(
+            cases: [row], reportDoctors: [doctor], allDoctors: [doctor], reportDate: reportDate,
+            includeReportedOnReportDay: false, doctorActivity: .init(entries: [entry], contacts: [doctor]),
+            timeZone: timeZone
+        )
+        XCTAssertTrue(plan.included.isEmpty)
+        XCTAssertEqual(plan.waiting.map(\.reason), [.doctorInactive(doctorName: doctor.name)])
+        XCTAssertNil(CDLCasePhotoRecordService.record(forFilename: "synthetic.jpg", on: row)?.reportedAt)
+    }
+
     func testIncludesUnsentPhotosForDoctorsInThisSend() {
         let row = makeCase(provider: "Dr Alpha", caseNumber: "CN100", patient: "SYNTHETIC, A0001")
         addPhoto("alpha-receive.jpg", .received, at: makeDate(2026, 9, 28, 15, 30), to: row)
@@ -151,6 +168,7 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             allDoctors: [jane, john],
             reportDate: reportDate,
             includeReportedOnReportDay: false,
+            doctorActivity: .init(entries: [], contacts: []),
             timeZone: timeZone
         )
 
@@ -169,6 +187,7 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             allDoctors: [duplicateWithoutEmail, alpha],
             reportDate: reportDate,
             includeReportedOnReportDay: false,
+            doctorActivity: .init(entries: [], contacts: []),
             timeZone: timeZone
         )
 
@@ -290,6 +309,7 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             allDoctors: [alpha, bravo, charlie, delta],
             reportDate: reportDate ?? self.reportDate,
             includeReportedOnReportDay: resend,
+            doctorActivity: .init(entries: [], contacts: []),
             timeZone: timeZone
         )
     }

@@ -3,12 +3,61 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class DoctorContactDedupeServiceTests: XCTestCase {
+
+    func testStraysKeepInactiveContactsInRoutingButExcludeInactiveCandidatesAndTargets() {
+        let inactive = DoctorContact(name: "Dr Zuri Bramble", emailTo: "inactive@example.test")
+        let active = DoctorContact(name: "Dr Kian Bramble", emailTo: "active@example.test")
+        let ambiguous = DoctorContact(name: "Bramble", emailTo: "")
+        let inactiveTarget = DoctorContact(name: "Zuri Z Bramble", emailTo: "")
+        let inactiveStray = DoctorContact(name: "Kian K Bramble", emailTo: "")
+        let tieContacts = [inactive, active, ambiguous]
+        let entries = [inactive, inactiveStray].map {
+            InactiveDoctorEntry(contactID: $0.id, identityKey: DoctorActivityResolver.identityKey($0.name),
+                                displayName: $0.name, markedInactiveAt: .distantPast)
+        }
+        XCTAssertTrue(DoctorContactDedupeService.strayContacts(
+            in: tieContacts, activity: .init(entries: entries, contacts: tieContacts)
+        ).isEmpty)
+        let contacts = [inactive, active, inactiveTarget, inactiveStray]
+        XCTAssertTrue(DoctorContactDedupeService.strayContacts(
+            in: contacts, activity: .init(entries: entries, contacts: contacts)
+        ).isEmpty)
+    }
+
+    func testDedupeOmitsMixedStatusAndCarriesInactiveEntryIntoPrimary() throws {
+        let container = try ModelContainer(for: DoctorContact.self, DoctorDailyReportLog.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let suite = "DoctorDedupeActivityTests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DoctorActivityStore(defaults: defaults)
+        let primary = DoctorContact(name: "Dr Jules Lantern", emailTo: "primary@example.test")
+        let duplicate = DoctorContact(name: "Dr Jules Lantarn", emailTo: "")
+        let duplicateID = duplicate.id
+        let duplicateName = duplicate.name
+        let contacts = [primary, duplicate]
+        for doctor in contacts { context.insert(doctor) }
+        try context.save()
+
+        store.setInactive(true, contact: duplicate, contacts: contacts, at: .distantPast)
+        XCTAssertTrue(DoctorContactDedupeService.suggestions(from: contacts, activity: store.resolver(contacts: contacts)).isEmpty)
+        store.setInactive(true, contact: primary, contacts: contacts)
+        XCTAssertFalse(DoctorContactDedupeService.suggestions(from: contacts, activity: store.resolver(contacts: contacts)).isEmpty)
+
+        try DoctorContactDedupeService.merge(primary: primary, duplicate: duplicate, in: context, activityStore: store)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<DoctorContact>()).map(\.id), [primary.id])
+        XCTAssertFalse(store.entries.contains { $0.contactID == duplicateID })
+        XCTAssertEqual(store.resolver(contacts: [primary]).markedInactiveAt(for: primary), .distantPast)
+        XCTAssertTrue(store.resolver(contacts: [primary]).isInactive(providerName: duplicateName))
+    }
+
     func testSuggestionsFindLikelyDuplicateDoctorNames() {
         let a = DoctorContact(name: "Dr Phu Tran", emailTo: "a@example.com")
         let b = DoctorContact(name: "PHU TRAN", emailTo: "")
         let c = DoctorContact(name: "Karen Cao", emailTo: "")
 
-        let suggestions = DoctorContactDedupeService.suggestions(from: [a, b, c])
+        let suggestions = DoctorContactDedupeService.suggestions(from: [a, b, c], activity: .init(entries: [], contacts: []))
         XCTAssertEqual(suggestions.count, 1)
         XCTAssertEqual(suggestions.first?.primary.name, "Dr Phu Tran")
         XCTAssertEqual(suggestions.first?.duplicate.name, "PHU TRAN")
@@ -19,22 +68,22 @@ final class DoctorContactDedupeServiceTests: XCTestCase {
         let stray = DoctorContact(name: "Tran", emailTo: "")
         let unrelated = DoctorContact(name: "Karen Cao", emailTo: "")
 
-        let strays = DoctorContactDedupeService.strayContacts(in: [doctor, stray, unrelated])
+        let strays = DoctorContactDedupeService.strayContacts(in: [doctor, stray, unrelated], activity: .init(entries: [], contacts: []))
 
         XCTAssertEqual(strays.map(\.stray.name), ["Tran"])
         XCTAssertEqual(strays.first?.doctor.name, "Dr Phu Tran")
-        XCTAssertEqual(DoctorContactDedupeService.suggestions(from: [doctor, stray, unrelated]).first?.duplicate.name, "Tran")
+        XCTAssertEqual(DoctorContactDedupeService.suggestions(from: [doctor, stray, unrelated], activity: .init(entries: [], contacts: [])).first?.duplicate.name, "Tran")
     }
 
     func testDistinctDoctorsAndAmbiguousSpellingsAreNotStray() {
         let tran = DoctorContact(name: "Dr Phu Tran", emailTo: "tran@example.com")
         let otherTran = DoctorContact(name: "Dr Anh Tran", emailTo: "")
-        XCTAssertTrue(DoctorContactDedupeService.strayContacts(in: [tran, otherTran]).isEmpty)
+        XCTAssertTrue(DoctorContactDedupeService.strayContacts(in: [tran, otherTran], activity: .init(entries: [], contacts: [])).isEmpty)
 
         let jane = DoctorContact(name: "Dr Jane Smith", emailTo: "jane@example.com")
         let john = DoctorContact(name: "Dr John Smith", emailTo: "john@example.com")
         let smith = DoctorContact(name: "Smith", emailTo: "")
-        XCTAssertTrue(DoctorContactDedupeService.strayContacts(in: [jane, john, smith]).isEmpty)
+        XCTAssertTrue(DoctorContactDedupeService.strayContacts(in: [jane, john, smith], activity: .init(entries: [], contacts: [])).isEmpty)
     }
 
     func testMergingStrayContactsReturnsTheirCasesToTheCombinedReport() throws {
@@ -64,7 +113,8 @@ final class DoctorContactDedupeServiceTests: XCTestCase {
                 cases: try context.fetch(FetchDescriptor<CDLCaseLog>()),
                 logs: [],
                 reportDate: reportDate,
-                resendOverride: false
+                resendOverride: false,
+                isInactive: { _ in false }
             )
             return report?.snapshots.flatMap { $0.atCDL.map(\.caseNumber) } ?? []
         }

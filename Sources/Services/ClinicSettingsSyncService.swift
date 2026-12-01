@@ -269,6 +269,7 @@ enum ClinicSettingsSyncService {
         var resolvedEntry: WebCDLDeviceRecordSyncState.Entry?
         var orphanedPanColorName: String? = nil
         var panColorRename: (oldName: String, otherContacts: [DoctorContact])?
+        var activityRename: (oldName: String, inactiveSince: Date, providers: [String])?
         switch choice {
         case .useClinicValues:
             guard clinic.canUseClinicValues(doctor), let data = doctor.clinicAuthorityValues else { return }
@@ -288,8 +289,11 @@ enum ClinicSettingsSyncService {
                 legacyContactOmittedFields: stillOmitted.isEmpty ? nil : stillOmitted
             )
             if item.name != doctor.name {
-                let others = try context.fetch(FetchDescriptor<DoctorContact>()).filter { $0.id != doctor.id }
-                panColorRename = (doctor.name, others)
+                let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+                panColorRename = (doctor.name, contacts.filter { $0.id != doctor.id })
+                if let inactiveSince = DoctorActivityStore.shared.resolver(contacts: contacts).markedInactiveAt(for: doctor) {
+                    activityRename = (doctor.name, inactiveSince, try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider))
+                }
             }
             item.apply(to: doctor, preservingLegacyFields: stillOmitted)
             doctor.clinicReviewReason = nil
@@ -322,6 +326,15 @@ enum ClinicSettingsSyncService {
         }
 
         if let rename = panColorRename {
+            if let activityRename {
+                let keepPreviousName = DoctorContactSyncService.wouldBackfillName(
+                    activityRename.oldName, providers: activityRename.providers, contacts: rename.otherContacts + [doctor]
+                )
+                DoctorActivityStore.shared.updateName(contactID: doctor.id, newName: doctor.name,
+                                                      previousName: activityRename.oldName, inactiveSince: activityRename.inactiveSince,
+                                                      keepPreviousName: keepPreviousName,
+                                                      contacts: rename.otherContacts + [doctor])
+            }
             LabSettingsService.shared.movePanColorMapping(
                 from: rename.oldName, to: doctor.name, alongside: rename.otherContacts
             )
@@ -549,7 +562,12 @@ private struct ClinicDoctorContactReconciler {
         // Persist any unrelated pending work before the reconciliation transaction.
         if context.hasChanges { try context.save() }
         let existing = try context.fetch(FetchDescriptor<DoctorContact>())
-        let previousNames = existing.filter { $0.clinicAuthorityScope == scope }.map { ($0.id, $0.name) }
+        let activity = DoctorActivityStore.shared.resolver(contacts: existing)
+        let previousNames = existing.filter { $0.clinicAuthorityScope == scope }.map {
+            (id: $0.id, name: $0.name, inactiveSince: activity.markedInactiveAt(for: $0))
+        }
+        var activityRekeys: [(oldID: UUID, contact: DoctorContact)] = []
+        var providers: [String] = []
         var contacts = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var deviceRecords = try sidecar.load()
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
@@ -612,7 +630,13 @@ private struct ClinicDoctorContactReconciler {
             }
             if snapshot == nil {
                 let protectedIDs = Set(contacts.keys.filter { mustPreserve($0) })
-                try linkPhoneContacts(contacts: &contacts, settings: settings, protectedIDs: protectedIDs)
+                activityRekeys = try linkPhoneContacts(contacts: &contacts, settings: settings, protectedIDs: protectedIDs)
+            }
+            if previousNames.contains(where: { previous in
+                guard previous.inactiveSince != nil, let doctor = contacts[previous.id] else { return false }
+                return !doctor.isPendingClinicRemoval && doctor.name != previous.name
+            }) {
+                providers = try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider)
             }
             try setDeviceRecordBases(
                 contacts: contacts, completedSnapshot: snapshot != nil,
@@ -625,9 +649,18 @@ private struct ClinicDoctorContactReconciler {
             throw error
         }
         let reconciled = Array(contacts.values)
-        for (id, oldName) in previousNames {
+        for (id, oldName, inactiveSince) in previousNames {
             guard let doctor = contacts[id], !doctor.isPendingClinicRemoval, doctor.name != oldName else { continue }
             LabSettingsService.shared.movePanColorMapping(from: oldName, to: doctor.name, alongside: reconciled)
+            if let inactiveSince {
+                let keepPreviousName = DoctorContactSyncService.wouldBackfillName(oldName, providers: providers, contacts: reconciled)
+                DoctorActivityStore.shared.updateName(contactID: id, newName: doctor.name, previousName: oldName,
+                                                      inactiveSince: inactiveSince, keepPreviousName: keepPreviousName,
+                                                      contacts: reconciled)
+            }
+        }
+        for rekey in activityRekeys {
+            DoctorActivityStore.shared.rekey(from: rekey.oldID, to: rekey.contact)
         }
         try sidecar.save(deviceRecords)
     }
@@ -821,7 +854,8 @@ private struct ClinicDoctorContactReconciler {
 
     private func linkPhoneContacts(
         contacts: inout [UUID: DoctorContact], settings: ClinicSettingsValues?, protectedIDs: Set<UUID>
-    ) throws {
+    ) throws -> [(oldID: UUID, contact: DoctorContact)] {
+        var activityRekeys: [(oldID: UUID, contact: DoctorContact)] = []
         let phone = Dictionary(grouping: contacts.values.filter {
             $0.clinicAuthorityScope == nil && $0.clinicKeptOnPhoneScope != scope && !protectedIDs.contains($0.id)
         }) {
@@ -870,7 +904,9 @@ private struct ClinicDoctorContactReconciler {
             }
             contacts.removeValue(forKey: oldID)
             context.delete(local)
+            activityRekeys.append((oldID, remote))
         }
+        return activityRekeys
     }
 
     private func fingerprint(_ doctor: DoctorContact, name: String? = nil) -> String {

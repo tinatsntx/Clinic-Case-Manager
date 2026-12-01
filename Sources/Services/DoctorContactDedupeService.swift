@@ -19,21 +19,29 @@ struct StrayDoctorContact: Identifiable {
 }
 
 enum DoctorContactDedupeService {
+    enum MergeError: LocalizedError {
+        case differentActivityStatus
+
+        var errorDescription: String? {
+            "Both contacts must have the same active status before merging."
+        }
+    }
+
     /// Older builds created a contact with no email for every provider spelling
     /// ("Tran" beside "Dr Phu Tran"). Reports give each case to the single best
     /// name match, and the exact spelling wins, so those cases leave the
     /// emailed doctor's section. A contact counts as stray when, without it,
     /// its own name would route to exactly one doctor who has an email.
-    static func strayContacts(in contacts: [DoctorContact]) -> [StrayDoctorContact] {
-        let activeContacts = contacts.filter { !$0.isPendingClinicRemoval }
-        return activeContacts.compactMap { candidate in
-            guard !ClinicSettingsCache.shared.manages(candidate),
+    static func strayContacts(in contacts: [DoctorContact], activity: DoctorActivityResolver) -> [StrayDoctorContact] {
+        let routingContacts = contacts.filter { !$0.isPendingClinicRemoval }
+        return routingContacts.compactMap { candidate in
+            guard !activity.isInactive(candidate), !ClinicSettingsCache.shared.manages(candidate),
                   DoctorDailyReportService.parseEmailList(candidate.emailTo).isEmpty,
                   DoctorDailyReportService.parseEmailList(candidate.emailCC).isEmpty else { return nil }
-            let others = activeContacts.filter { $0.id != candidate.id }
+            let others = routingContacts.filter { $0.id != candidate.id }
             guard let doctor = others.first(where: {
                 DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: others)
-            }), !ClinicSettingsCache.shared.manages(doctor),
+            }), !activity.isInactive(doctor), !ClinicSettingsCache.shared.manages(doctor),
                 !DoctorDailyReportService.parseEmailList(doctor.emailTo).isEmpty else { return nil }
             return StrayDoctorContact(stray: candidate, doctor: doctor)
         }
@@ -43,21 +51,21 @@ enum DoctorContactDedupeService {
     /// another one's routing unambiguous, so this repeats until none are left.
     /// The doctor's own "Send daily report" choice is kept.
     @discardableResult
-    static func mergeStrayContacts(in context: ModelContext) throws -> Int {
+    static func mergeStrayContacts(in context: ModelContext, activityStore: DoctorActivityStore = .shared) throws -> Int {
         var merged = 0
         while merged < 200 {
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
-            guard let next = strayContacts(in: contacts).first else { break }
-            try merge(primary: next.doctor, duplicate: next.stray, in: context, combineDailyReportSetting: false)
+            guard let next = strayContacts(in: contacts, activity: activityStore.resolver(contacts: contacts)).first else { break }
+            try merge(primary: next.doctor, duplicate: next.stray, in: context, combineDailyReportSetting: false, activityStore: activityStore)
             merged += 1
         }
         return merged
     }
 
-    static func suggestions(from contacts: [DoctorContact]) -> [DoctorDuplicateSuggestion] {
+    static func suggestions(from contacts: [DoctorContact], activity: DoctorActivityResolver) -> [DoctorDuplicateSuggestion] {
         guard contacts.count > 1 else { return [] }
 
-        var results: [DoctorDuplicateSuggestion] = strayContacts(in: contacts).map {
+        var results: [DoctorDuplicateSuggestion] = strayContacts(in: contacts, activity: activity).map {
             DoctorDuplicateSuggestion(primary: $0.doctor, duplicate: $0.stray, confidence: 1.0)
         }
         var suggestedPairs = Set(results.map { Set([$0.primary.id, $0.duplicate.id]) })
@@ -65,6 +73,7 @@ enum DoctorContactDedupeService {
             for j in (i + 1)..<contacts.count {
                 let lhs = contacts[i]
                 let rhs = contacts[j]
+                guard activity.isInactive(lhs) == activity.isInactive(rhs) else { continue }
                 let score = similarityScore(lhs.name, rhs.name)
                 guard score >= 0.86, suggestedPairs.insert(Set([lhs.id, rhs.id])).inserted else { continue }
                 let pair = orderedPair(lhs, rhs)
@@ -90,8 +99,19 @@ enum DoctorContactDedupeService {
         primary: DoctorContact,
         duplicate: DoctorContact,
         in context: ModelContext,
-        combineDailyReportSetting: Bool = true
+        combineDailyReportSetting: Bool = true,
+        activityStore: DoctorActivityStore = .shared
     ) throws {
+        if context.hasChanges { try context.save() }
+        let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        let activity = activityStore.resolver(contacts: contacts)
+        guard activity.isInactive(primary) == activity.isInactive(duplicate) else {
+            throw MergeError.differentActivityStatus
+        }
+        let duplicateInactiveSince = activity.markedInactiveAt(for: duplicate)
+        let duplicateID = duplicate.id
+        let duplicateName = duplicate.name
+        let logs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
         let mergedTo = mergeEmailLists(primary.emailTo, duplicate.emailTo)
         let mergedCC = mergeEmailLists(primary.emailCC, duplicate.emailCC)
         let mergedPhone = preferredValue(primary.phone, duplicate.phone)
@@ -106,14 +126,22 @@ enum DoctorContactDedupeService {
         }
         primary.updatedAt = .now
 
-        let logs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
-        for log in logs where log.doctorID == duplicate.id {
+        for log in logs where log.doctorID == duplicateID {
             log.doctorID = primary.id
             log.doctorName = primary.name
         }
 
         context.delete(duplicate)
-        try context.save()
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        if let duplicateInactiveSince {
+            activityStore.mergeInactiveContact(id: duplicateID, name: duplicateName,
+                                               inactiveSince: duplicateInactiveSince, into: primary)
+        }
     }
 
     private static func orderedPair(_ lhs: DoctorContact, _ rhs: DoctorContact) -> (primary: DoctorContact, duplicate: DoctorContact) {

@@ -21,8 +21,10 @@ final class ExecutiveReportDeliverySettingsService: ObservableObject {
         Self.normalizedEmailList(extraRecipientsText)
     }
 
-    static func resolvedRecipients(doctors: [DoctorContact], extraRecipientsText: String) -> [String] {
-        let doctorRecipients = doctors.flatMap { doctor in
+    static func resolvedRecipients(
+        doctors: [DoctorContact], extraRecipientsText: String, isExcluded: (DoctorContact) -> Bool
+    ) -> [String] {
+        let doctorRecipients = doctors.filter { !$0.isPendingClinicRemoval && !isExcluded($0) }.flatMap { doctor in
             DoctorDailyReportService.parseEmailList(doctor.emailTo)
         }
         return dedupedEmails(doctorRecipients + normalizedEmailList(extraRecipientsText))

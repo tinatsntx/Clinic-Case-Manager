@@ -363,8 +363,9 @@ enum OperationalReportingService {
     static func buildProviderRows(
         cdlRows: [CDLCaseLog],
         labRows: [LabWorkLog],
-        interval: DateInterval
-    ) -> [ProviderOperationalRow] {
+        interval: DateInterval,
+        isHiddenDoctor: (String) -> Bool
+    ) -> (visible: [ProviderOperationalRow], hidden: [ProviderOperationalRow]) {
         let currentCDL = cdlRows.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
         let currentLab = labRows.filter { !$0.isArchived }.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
         let allItems = currentCDL + currentLab
@@ -377,7 +378,7 @@ enum OperationalReportingService {
             }
         }
 
-        return displayNameByDoctorKey.map { doctorKey, doctorName in
+        let reportRows = displayNameByDoctorKey.compactMap { doctorKey, doctorName -> ProviderOperationalRow? in
             let cdlCreated = dedupedByCase(currentCDL.filter {
                 normalizedDoctor($0.doctorName) == doctorKey && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
             })
@@ -400,6 +401,8 @@ enum OperationalReportingService {
                         && ($0.receivedAt ?? $0.createdAt) < interval.end
                 }
             )
+            guard !cdlCreated.isEmpty || !cdlCompleted.isEmpty || !labReceived.isEmpty ||
+                !labCompleted.isEmpty || !openItems.isEmpty else { return nil }
             let cdlPatients = Set(cdlCreated.compactMap(\.productionPatientKey)).count
             let cdlUnresolvedPatientCases = cdlCreated.filter { $0.productionPatientKey == nil }.count
 
@@ -423,6 +426,17 @@ enum OperationalReportingService {
             if lhs.openTotal != rhs.openTotal { return lhs.openTotal > rhs.openTotal }
             return lhs.doctorName < rhs.doctorName
         }
+
+        var visible: [ProviderOperationalRow] = []
+        var hidden: [ProviderOperationalRow] = []
+        for row in reportRows {
+            if isHiddenDoctor(row.doctorName) {
+                hidden.append(row)
+            } else {
+                visible.append(row)
+            }
+        }
+        return (visible, hidden)
     }
 
     static func buildLabTimingAnalytics(

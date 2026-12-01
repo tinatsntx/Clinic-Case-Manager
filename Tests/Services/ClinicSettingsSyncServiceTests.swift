@@ -202,10 +202,18 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
             (404, "{}"), page("snapshot", items: rows), page("history", items: rows), page("delta")
         ])
         let uniqueID = unique.id
+        let activity = DoctorActivityStore.shared
+        let originalActivity = activity.entries
+        defer { activity.replace(originalActivity) }
+        activity.replace([])
+        activity.setInactive(true, contact: unique, contacts: [unique], at: .distantPast)
         await fixture.refresh(http)
         let contacts = try fixture.contacts()
         XCTAssertFalse(contacts.contains { $0.id == uniqueID })
         XCTAssertEqual(log.doctorID, alpha)
+        XCTAssertEqual(activity.entries.map(\.contactID), [alpha])
+        XCTAssertEqual(activity.entries.first?.identityKey, "SYNTHETIC ALPHA")
+        XCTAssertTrue(activity.resolver(contacts: contacts).isInactive(try XCTUnwrap(contacts.first { $0.id == alpha })))
         XCTAssertEqual(contacts.first { $0.id == alpha }?.emailTo, "local@example.test")
         XCTAssertNotNil(contacts.first { $0.id == alpha }?.clinicReviewReason)
         XCTAssertEqual(contacts.first { $0.id == ambiguous.id }?.clinicReviewReason, "Possible clinic contact match needs review")
@@ -710,7 +718,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
             XCTAssertFalse(clinic.manages(held))
             XCTAssertFalse(clinic.canUseClinicValues(held))
             XCTAssertTrue(held.sendDailyReport)
-            XCTAssertFalse(DoctorDailyReportService.shouldSend(doctor: held, reportDate: .now, logs: [], resendOverride: true))
+            XCTAssertFalse(DoctorDailyReportService.shouldSend(doctor: held, reportDate: .now, logs: [], resendOverride: true, isInactive: { _ in false }))
             XCTAssertNil(lab.panColor(for: held, clinic: clinic))
         }
         XCTAssertTrue(lab.effectivePanColors(for: [removing, keeping], clinic: clinic).isEmpty)
@@ -725,7 +733,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertNil(keeping.clinicAuthorityFingerprint)
         XCTAssertNil(keeping.clinicReviewReason)
         XCTAssertTrue(clinic.canEditContact(keeping))
-        XCTAssertTrue(DoctorDailyReportService.shouldSend(doctor: keeping, reportDate: .now, logs: [], resendOverride: true))
+        XCTAssertTrue(DoctorDailyReportService.shouldSend(doctor: keeping, reportDate: .now, logs: [], resendOverride: true, isInactive: { _ in false }))
         XCTAssertEqual(lab.panColor(for: keeping, clinic: clinic), "Purple")
         XCTAssertEqual(lab.effectivePanColors(for: [keeping], clinic: clinic).map(\.panColorName), ["Purple"])
     }
@@ -900,8 +908,12 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
     func testClinicRenameMovesOldMappingUnderManagedName() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        let oldName = "Synthetic Former Name"
-        let newName = "Synthetic Updated Name"
+        let oldName = "Synthetic Former Lark"
+        let newName = "Synthetic Updated Fin"
+        let activity = DoctorActivityStore.shared
+        let originalActivity = activity.entries
+        defer { activity.replace(originalActivity) }
+        activity.replace([])
         let a = item(alpha, name: oldName, version: 1)
         let renamed = item(alpha, name: newName, version: 2)
         let assigned = #"{"\#(alpha.uuidString)":"Green Pearl"}"#
@@ -925,6 +937,10 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         let clinic = ClinicSettingsCache(currentStore: { fixture.store })
         let initial = try fixture.contacts()
         XCTAssertEqual(lab.effectivePanColors(for: initial, clinic: clinic).map(\.panColorName), ["Green Pearl"])
+        activity.setInactive(true, contact: try XCTUnwrap(initial.first), contacts: initial, at: .distantPast)
+        fixture.context.insert(CDLCaseLog(direction: "Outgoing", status: "completed", provider: oldName,
+                                          patientId: "TEST, F0001", caseType: "Crown"))
+        try fixture.context.save()
 
         await fixture.refresh(http)
         clinic.reload()
@@ -932,6 +948,8 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(contacts.map(\.id), [alpha])
         XCTAssertEqual(contacts.map(\.name), [newName])
         XCTAssertEqual(contacts.first?.clinicAuthorityVersion, 2)
+        XCTAssertEqual(activity.entries.first { $0.contactID == alpha }?.displayName, newName)
+        XCTAssertTrue(activity.entries.contains { $0.contactID == nil && $0.displayName == oldName })
         XCTAssertEqual(
             try fixture.store.deviceRecordStore.load()[.doctorContact, alpha.uuidString]?.acceptedBaseline?.syncVersion, 2
         )
@@ -1075,7 +1093,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         init() throws {
             defaults = UserDefaults(suiteName: suite)!
             container = try ModelContainer(
-                for: DoctorContact.self, DoctorDailyReportLog.self,
+                for: DoctorContact.self, DoctorDailyReportLog.self, CDLCaseLog.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true)
             )
             context = container.mainContext

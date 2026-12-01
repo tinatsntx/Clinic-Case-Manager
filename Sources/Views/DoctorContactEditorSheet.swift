@@ -5,6 +5,8 @@ import SwiftUI
 struct DoctorContactEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
+    @Query private var contacts: [DoctorContact]
     @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @StateObject private var labSettings = LabSettingsService.shared
 
@@ -17,6 +19,16 @@ struct DoctorContactEditorSheet: View {
     @State private var casePanColor: String
     @State private var openedAsClinicContact: Bool
     @State private var validationMessage: String?
+    @State private var showInactiveChoice = false
+    @State private var inactiveExistingContact: DoctorContact?
+    @State private var inactiveChoiceMatchesOrphan = false
+    @State private var showRenameNotice = false
+
+    private var isInactive: Bool {
+        let activity = doctorActivity.resolver(contacts: contacts)
+        if let doctor { return activity.isInactive(doctor) }
+        return activity.isInactiveExactName(draft.name)
+    }
 
     init(doctor: DoctorContact?, initialName: String = "", onSaved: (() -> Void)? = nil) {
         self.doctor = doctor
@@ -63,7 +75,13 @@ struct DoctorContactEditorSheet: View {
                         .keyboardType(.phonePad)
                     TextField("Timezone", text: $draft.preferredTimezone)
                         .textInputAutocapitalization(.never)
-                    Toggle("Send daily report", isOn: $draft.sendDailyReport)
+                    Toggle("Send daily report", isOn: isInactive ? .constant(false) : $draft.sendDailyReport)
+                        .disabled(isInactive)
+                    if isInactive {
+                        Text("Daily reports are paused while this doctor is inactive. Your delivery preference is saved.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     if isClinicContact {
                         Text("Set by clinic admin").foregroundStyle(.secondary)
                     }
@@ -93,6 +111,38 @@ struct DoctorContactEditorSheet: View {
             }
             .clinicScreenSurface()
             .navigationTitle(title)
+            .confirmationDialog(
+                "\(draft.name) was marked inactive.",
+                isPresented: $showInactiveChoice,
+                titleVisibility: .visible
+            ) {
+                if inactiveChoiceMatchesOrphan {
+                    Button("Keep inactive") {
+                        if inactiveExistingContact != nil {
+                            finishSave()
+                        } else {
+                            save(makeActive: false)
+                        }
+                    }
+                    if !doctorActivity.hasLoadFailure {
+                        Button("Make active") {
+                            if let inactiveExistingContact {
+                                reactivateExisting(inactiveExistingContact)
+                            } else {
+                                save(makeActive: true)
+                            }
+                        }
+                    }
+                } else if let inactiveExistingContact, !doctorActivity.hasLoadFailure {
+                    Button("Reactivate") { reactivateExisting(inactiveExistingContact) }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Previous doctor name kept inactive", isPresented: $showRenameNotice) {
+                Button("OK") { finishSave() }
+            } message: {
+                Text("Case history can recreate the previous name. It will stay inactive if it returns.")
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -105,7 +155,7 @@ struct DoctorContactEditorSheet: View {
     }
 
     @MainActor
-    private func save() {
+    private func save(makeActive: Bool? = nil) {
         guard canSave else { return }
         if let doctor, doctor.id != original.revision?.id {
             validationMessage = "This contact changed identity while you were editing."
@@ -147,6 +197,32 @@ struct DoctorContactEditorSheet: View {
         }
 
         do {
+            let currentContacts = try modelContext.fetch(FetchDescriptor<DoctorContact>())
+            let activity = doctorActivity.resolver(contacts: currentContacts)
+            let inactiveSince = doctor.flatMap { activity.markedInactiveAt(for: $0) }
+            if doctor == nil, makeActive == nil {
+                let key = DoctorActivityResolver.identityKey(trimmedName)
+                let existing = currentContacts.first {
+                    DoctorActivityResolver.identityKey($0.name) == key && activity.isInactive($0)
+                }
+                let currentIDs = Set(currentContacts.map(\.id))
+                let matchesOrphan = doctorActivity.entries.contains {
+                    $0.identityKey == key && ($0.contactID.map { !currentIDs.contains($0) } ?? true)
+                }
+                if existing != nil || matchesOrphan {
+                    inactiveExistingContact = existing
+                    inactiveChoiceMatchesOrphan = matchesOrphan
+                    showInactiveChoice = true
+                    return
+                }
+            }
+
+            let editingInactiveName = inactiveSince != nil && draft.name != original.name
+            if editingInactiveName && doctorActivity.hasLoadFailure {
+                validationMessage = DoctorActivityStore.loadWarning
+                return
+            }
+            let providers = editingInactiveName ? try modelContext.fetch(FetchDescriptor<CDLCaseLog>()).map(\.provider) : []
             if modelContext.hasChanges { try modelContext.save() }
             let originalDoctorName = doctor?.name
             let currentPanColor = doctor.flatMap { labSettings.panColor(for: $0) } ?? ""
@@ -178,11 +254,48 @@ struct DoctorContactEditorSheet: View {
                 modelContext.rollback()
                 throw error
             }
-            onSaved?()
-            dismiss()
+            if makeActive == true {
+                doctorActivity.setInactive(false, contact: savedDoctor, contacts: currentContacts + [savedDoctor])
+            } else if makeActive == false {
+                doctorActivity.reconcile(contacts: currentContacts + [savedDoctor])
+            }
+            if let originalDoctorName, savedDoctor.name != originalDoctorName, let inactiveSince {
+                let keepPreviousName = DoctorActivityResolver.identityKey(originalDoctorName) !=
+                    DoctorActivityResolver.identityKey(savedDoctor.name) &&
+                    DoctorContactSyncService.wouldBackfillName(originalDoctorName, providers: providers, contacts: currentContacts)
+                doctorActivity.updateName(contactID: savedDoctor.id, newName: savedDoctor.name, previousName: originalDoctorName,
+                                          inactiveSince: inactiveSince, keepPreviousName: keepPreviousName,
+                                          contacts: currentContacts)
+                if keepPreviousName {
+                    showRenameNotice = true
+                    return
+                }
+            }
+            finishSave()
         } catch {
             validationMessage = "Could not save doctor contact: \(error.localizedDescription)"
         }
+    }
+
+    @MainActor
+    private func reactivateExisting(_ contact: DoctorContact) {
+        guard !contact.isDeleted, !contact.isPendingClinicRemoval, !doctorActivity.hasLoadFailure else {
+            validationMessage = "This contact is unavailable. Review Doctor contacts and try again."
+            return
+        }
+        do {
+            let currentContacts = try modelContext.fetch(FetchDescriptor<DoctorContact>())
+            doctorActivity.setInactive(false, contact: contact, contacts: currentContacts)
+            finishSave()
+        } catch {
+            validationMessage = "Could not reactivate doctor contact: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func finishSave() {
+        onSaved?()
+        dismiss()
     }
 }
 

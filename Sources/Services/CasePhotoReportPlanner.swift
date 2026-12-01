@@ -50,6 +50,7 @@ enum CasePhotoWaitingReason: Equatable {
     /// example because their report already went out today.
     case doctorNotInReport(doctorName: String)
     case doctorHasNoEmail(doctorName: String)
+    case doctorInactive(doctorName: String)
     case doctorReportsOff(doctorName: String)
     case noMatchingDoctor(providerName: String)
 
@@ -59,6 +60,8 @@ enum CasePhotoWaitingReason: Equatable {
             return "doctor not in this report"
         case .doctorHasNoEmail:
             return "doctor has no report email"
+        case .doctorInactive:
+            return "inactive doctor"
         case .doctorReportsOff:
             return "doctor's daily report is off"
         case .noMatchingDoctor:
@@ -127,6 +130,7 @@ enum CasePhotoReportPlanner {
         allDoctors: [DoctorContact],
         reportDate: Date,
         includeReportedOnReportDay: Bool,
+        doctorActivity: DoctorActivityResolver,
         timeZone: TimeZone = DoctorDailyReportService.defaultTimeZone
     ) -> CasePhotoReportPlan {
         let reportDay = DoctorDailyReportService.dayInterval(for: reportDate, timeZone: timeZone)
@@ -193,8 +197,10 @@ enum CasePhotoReportPlanner {
                 matchedDoctorKeyByProvider[row.provider] = matchedKey
             }
 
-            guard let doctorKey = matchedKey, let reportDoctor = reportDoctorsByKey[doctorKey] else {
-                let reason = waitingReason(doctorKey: matchedKey, providerName: row.provider, among: comparisonDoctors)
+            guard let doctorKey = matchedKey, let reportDoctor = reportDoctorsByKey[doctorKey],
+                  !doctorActivity.isInactive(providerName: row.provider) else {
+                let reason = waitingReason(doctorKey: matchedKey, providerName: row.provider, among: comparisonDoctors,
+                                           doctorActivity: doctorActivity)
                 waiting += candidates.map {
                     CasePhotoWaitingItem(
                         caseID: row.id,
@@ -276,8 +282,13 @@ enum CasePhotoReportPlanner {
     private static func waitingReason(
         doctorKey: String?,
         providerName: String,
-        among doctors: [DoctorContact]
+        among doctors: [DoctorContact],
+        doctorActivity: DoctorActivityResolver
     ) -> CasePhotoWaitingReason {
+        if doctorActivity.isInactive(providerName: providerName) {
+            let contact = doctors.first { DoctorDailyReportService.doctorIdentityKey($0.name) == doctorKey }
+            return .doctorInactive(doctorName: contact?.name ?? providerName)
+        }
         guard let doctorKey else {
             return .noMatchingDoctor(providerName: providerName)
         }

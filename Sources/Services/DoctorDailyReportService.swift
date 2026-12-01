@@ -212,10 +212,14 @@ enum DoctorDailyReportService {
         labWorkLogs: [LabWorkLog] = [],
         logs: [DoctorDailyReportLog],
         reportDate: Date,
-        resendOverride: Bool
+        resendOverride: Bool,
+        isInactive: (DoctorContact) -> Bool
     ) -> [DoctorDailyReportSnapshot] {
         let snapshots = doctors
-            .filter { shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride) }
+            .filter {
+                shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride,
+                           isInactive: isInactive)
+            }
             .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate, allDoctors: doctors) }
             .filter(\.hasAnyCases)
         return dedupedSnapshots(snapshots)
@@ -228,7 +232,8 @@ enum DoctorDailyReportService {
         labWorkLogs: [LabWorkLog] = [],
         logs: [DoctorDailyReportLog],
         reportDate: Date,
-        resendOverride: Bool
+        resendOverride: Bool,
+        isInactive: (DoctorContact) -> Bool
     ) -> ConsolidatedDoctorDailyReport? {
         let snapshots = buildSendableSnapshots(
             doctors: doctors,
@@ -236,7 +241,8 @@ enum DoctorDailyReportService {
             labWorkLogs: labWorkLogs,
             logs: logs,
             reportDate: reportDate,
-            resendOverride: resendOverride
+            resendOverride: resendOverride,
+            isInactive: isInactive
         )
         return buildConsolidatedReport(snapshots: snapshots, reportDate: reportDate)
     }
@@ -391,9 +397,10 @@ enum DoctorDailyReportService {
         doctor: DoctorContact,
         reportDate: Date,
         logs: [DoctorDailyReportLog],
-        resendOverride: Bool
+        resendOverride: Bool,
+        isInactive: (DoctorContact) -> Bool
     ) -> Bool {
-        guard doctor.dailyReportEnabled else { return false }
+        guard doctor.dailyReportEnabled, !isInactive(doctor) else { return false }
         guard !parseEmailList(doctor.emailTo).isEmpty else { return false }
         guard resendOverride || !alreadySent(doctor: doctor, reportDate: reportDate, logs: logs) else { return false }
         return true

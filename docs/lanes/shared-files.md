@@ -90,7 +90,7 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 round 2 earlier history review fixes | 2026-11-30T23:54:49Z | 2026-12-01T00:02:17Z (released after local commit 3a8e97e7) |
 
-| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 round 3 earlier history lifecycle and compatibility | 2026-12-01T00:07:19Z | Active |
+| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex (gpt-6.2-astra), IP-15 round 3 earlier history lifecycle and compatibility | 2026-12-01T00:07:19Z | 2026-12-01T00:14:50Z (released after local commit 1b20f360) |
 
 ## Migration numbers
 

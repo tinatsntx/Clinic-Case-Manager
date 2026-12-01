@@ -277,6 +277,7 @@ const SELF_GUIDED_EVALUATION_NEXT_STEP_IDS = [
   null
 ];
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
+  "400 /v1/imports/iphone-backup/commit",
   "404 /favicon.ico",
   "403 /v1/caseproof/lab-directory",
   "404 /v1/improvement/config",

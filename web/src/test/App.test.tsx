@@ -383,6 +383,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       conflicts: 0,
       skipped: 0,
       warnings: ["Attachment/photo references were present and were not imported."],
+      previewToken: "synthetic-preview-token",
       committed: false
     }),
     commitIphoneBackup: vi.fn().mockResolvedValue({
@@ -6104,7 +6105,7 @@ describe("Clinic Case Manager web app", () => {
   it("an iPhone import that commits after another account signs in runs no refresh for it", async () => {
     const secondOperatorId = "synthetic-operator-b";
     const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });
-    const committed = await api.commitIphoneBackup({} as never);
+    const committed = await api.commitIphoneBackup({} as never, "synthetic-preview-token");
     let settleCommit!: () => void;
     vi.mocked(api.commitIphoneBackup).mockClear();
     vi.mocked(api.commitIphoneBackup).mockImplementationOnce(() => new Promise((resolve) => {
@@ -6879,6 +6880,9 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText("Import result")).toBeInTheDocument();
     expect(api.dryRunIphoneBackup).toHaveBeenCalledTimes(1);
     expect(api.commitIphoneBackup).toHaveBeenCalledTimes(1);
+    expect(api.commitIphoneBackup).toHaveBeenCalledWith(
+      vi.mocked(api.dryRunIphoneBackup).mock.calls[0][0], "synthetic-preview-token"
+    );
     expect(api.listCases).toHaveBeenCalledTimes(2);
   });
 

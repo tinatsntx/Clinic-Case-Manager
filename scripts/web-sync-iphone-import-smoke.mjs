@@ -422,6 +422,7 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
   const failures = [];
   const warnings = [];
   const importedStableIds = new Set();
+  let previewToken;
 
   await runCheck(results, failures, "Backend health", async () => {
     const response = await fetchImpl(endpoint(plan.backendUrl, "/health"));
@@ -446,14 +447,24 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
     if (result.json.newCases + result.json.updates + result.json.unchanged + result.json.conflicts + result.json.skipped < plan.expectedRecords) {
       throw new Error("Import dry-run summary did not account for all expected records.");
     }
+    if (plan.uploadMode !== "session" && !plan.dryRunOnly) {
+      if (typeof result.json.previewToken !== "string" || !result.json.previewToken) {
+        throw new Error("Import dry-run did not return a preview token.");
+      }
+      previewToken = result.json.previewToken;
+    }
     return `recordsFound=${result.json.recordsFound}, newCases=${result.json.newCases}, unchanged=${result.json.unchanged}`;
   });
 
   if (!plan.dryRunOnly) {
     await runCheck(results, failures, "Import commit", async () => {
+      if (plan.uploadMode !== "session" && !previewToken) {
+        throw new Error("Import commit requires a successful dry-run.");
+      }
       const result = await requestJson(fetchImpl, plan, importPath(plan, "commit"), {
         method: "POST",
         body: fixtureFormData(plan.fixture),
+        headers: previewToken ? { "X-Import-Preview-Token": previewToken } : undefined,
         auth: "upload"
       });
       requireStatus(result, 200, "Import commit");
@@ -486,9 +497,13 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
     });
 
     await runCheck(results, failures, "Idempotency re-import", async () => {
+      if (plan.uploadMode !== "session" && !previewToken) {
+        throw new Error("Idempotency re-import requires a successful dry-run.");
+      }
       const result = await requestJson(fetchImpl, plan, importPath(plan, "commit"), {
         method: "POST",
         body: fixtureFormData(plan.fixture),
+        headers: previewToken ? { "X-Import-Preview-Token": previewToken } : undefined,
         auth: "upload"
       });
       if (plan.uploadMode === "session") {

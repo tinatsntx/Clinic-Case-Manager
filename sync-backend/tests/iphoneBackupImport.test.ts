@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -25,6 +25,20 @@ function appWithStore(store = new MemoryCaseStore(), overrides = {}) {
     config: testConfig({ iphoneBackupImportEnabled: true, ...overrides }),
     store
   });
+}
+
+function upload(app: ReturnType<typeof appWithStore>, action: "dry-run" | "commit", payload: object, headers = adminHeaders) {
+  return app.inject({ method: "POST", url: `/v1/imports/iphone-backup/${action}`, headers, payload });
+}
+
+function previewHeaders(preview: { json(): { previewToken: string } }) {
+  return { ...adminHeaders, "x-import-preview-token": preview.json().previewToken };
+}
+
+async function previewAndCommit(app: ReturnType<typeof appWithStore>, payload: object) {
+  const preview = await upload(app, "dry-run", payload);
+  expect(preview.statusCode).toBe(200);
+  return upload(app, "commit", payload, previewHeaders(preview));
 }
 
 function backupRecord(overrides: Record<string, unknown> = {}) {
@@ -185,7 +199,7 @@ describe("iPhone backup import", () => {
     await app.close();
   });
 
-  it("dry-runs with a safe count-only summary and writes nothing", async () => {
+  it("dry-runs with a safe summary and opaque token and writes nothing", async () => {
     const app = appWithStore();
     const response = await app.inject({
       method: "POST",
@@ -196,6 +210,8 @@ describe("iPhone backup import", () => {
     const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.json().previewToken).toMatch(/^\d+\.[0-9a-f]{64}$/);
     expect(response.json()).toMatchObject({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -276,13 +292,13 @@ describe("iPhone backup import", () => {
     const commit = await app.inject({
       method: "POST",
       url: "/v1/imports/iphone-backup/commit",
-      headers: { ...adminHeaders, ...packageFiles.headers },
+      headers: { ...previewHeaders(dryRun), ...packageFiles.headers },
       payload: packageFiles.payload
     });
     const second = await app.inject({
       method: "POST",
       url: "/v1/imports/iphone-backup/commit",
-      headers: { ...adminHeaders, ...packageFiles.headers },
+      headers: { ...previewHeaders(dryRun), ...packageFiles.headers },
       payload: packageFiles.payload
     });
     const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
@@ -419,7 +435,7 @@ describe("iPhone backup import", () => {
       method: "POST", url: "/v1/imports/iphone-backup/dry-run", headers: adminHeaders, payload
     });
     const commit = await app.inject({
-      method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload
+      method: "POST", url: "/v1/imports/iphone-backup/commit", headers: previewHeaders(dryRun), payload
     });
     const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
     const imported = list.json().data[0] as CDLCaseSyncEnvelope;
@@ -440,12 +456,7 @@ describe("iPhone backup import", () => {
 
   it("commits new synthetic cases and writes metadata-only import audit events", async () => {
     const app = appWithStore();
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/imports/iphone-backup/commit",
-      headers: adminHeaders,
-      payload: backupPayload([backupRecord()])
-    });
+    const response = await previewAndCommit(app, backupPayload([backupRecord()]));
     const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
     const imported = list.json().data[0] as CDLCaseSyncEnvelope;
     const audit = await app.inject({
@@ -483,8 +494,9 @@ describe("iPhone backup import", () => {
     const app = appWithStore();
     const payload = backupPayload([backupRecord()]);
 
-    await app.inject({ method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload });
-    const second = await app.inject({ method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload });
+    const dryRun = await upload(app, "dry-run", payload);
+    await upload(app, "commit", payload, previewHeaders(dryRun));
+    const second = await upload(app, "commit", payload, previewHeaders(dryRun));
     const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
 
     expect(second.statusCode).toBe(200);
@@ -507,12 +519,7 @@ describe("iPhone backup import", () => {
       updatedAt: "2026-05-24T00:00:00Z"
     });
 
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/imports/iphone-backup/commit",
-      headers: adminHeaders,
-      payload: backupPayload([newer, older])
-    });
+    const response = await previewAndCommit(app, backupPayload([newer, older]));
     const updated = await app.inject({
       method: "GET",
       url: `/v1/cdl-cases/${syntheticSeedCases[0].record.id}`,
@@ -526,6 +533,73 @@ describe("iPhone backup import", () => {
     expect(updated.json().record.status).toBe("completed");
     expect(updated.json().sync.syncVersion).toBe(2);
     await app.close();
+  });
+
+  it("preserves omitted workflow fields on update and clears explicit empty values", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    try {
+      const initial = backupRecord();
+      expect((await previewAndCommit(app, backupPayload([initial]))).statusCode).toBe(200);
+      const original = (await store.listCases())[0];
+      const { digitalCase, deliveryMode, shipDate, estimatedArrivalAtCdl, nextWalkoverDate } = original.record;
+      const expected = { digitalCase, deliveryMode, shipDate, estimatedArrivalAtCdl, nextWalkoverDate };
+      const legacy = Object.fromEntries(Object.entries(initial).filter(([key]) => !Object.hasOwn(expected, key)));
+      const updates = backupPayload([{ ...legacy, updatedAt: "2026-06-01T10:00:00Z" }]);
+      const preview = await upload(app, "dry-run", updates);
+      expect(preview.json()).toMatchObject({ updates: 1, conflicts: 0 });
+      const commit = await upload(app, "commit", updates, previewHeaders(preview));
+      expect(commit.json()).toMatchObject({ updates: 1, committed: true });
+      expect((await store.listCases())[0].record).toMatchObject(expected);
+      const sameTimestamp = await upload(app, "dry-run", updates);
+      expect(sameTimestamp.json()).toMatchObject({ unchanged: 1, conflicts: 0 });
+
+      const clear = { digitalCase: null, deliveryMode: "", shipDate: null, estimatedArrivalAtCdl: "", nextWalkoverDate: "" };
+      const cleared = await previewAndCommit(app, backupPayload([{ ...legacy, ...clear, updatedAt: "2026-06-02T10:00:00Z" }]));
+      expect(cleared.json()).toMatchObject({ updates: 1, committed: true });
+      expect((await store.listCases())[0].record).toMatchObject({
+        digitalCase: null, deliveryMode: null, shipDate: null, estimatedArrivalAtCdl: null, nextWalkoverDate: null
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects changed, expired, missing, tampered and foreign actor previews before any writes", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    try {
+      const record = backupRecord();
+      const payload = backupPayload([record]);
+      const preview = await upload(app, "dry-run", payload);
+      expect(preview.statusCode).toBe(200);
+      const headers = previewHeaders(preview);
+      const token = headers["x-import-preview-token"];
+      const expiresAt = Number(token.split(".")[0]);
+
+      const mismatched = await upload(app, "commit", backupPayload([{ ...record, deliveryMode: null }]), headers);
+      const missing = await upload(app, "commit", payload);
+      const tampered = await upload(app, "commit", payload, { ...headers, "x-import-preview-token": `1${token}` });
+      const foreign = await upload(app, "commit", payload, { ...headers, "x-dev-user": "synthetic-other-admin" });
+      const now = vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+      const expired = await upload(app, "commit", payload, headers).finally(() => now.mockRestore());
+
+      for (const rejected of [mismatched, missing, tampered, foreign, expired]) {
+        expect(rejected.statusCode).toBe(400);
+        expect(rejected.json()).toMatchObject({ error: "invalid_import_preview" });
+      }
+      expect(await store.listCases(true)).toEqual([]);
+      expect(await store.listAuditEvents()).toEqual([]);
+
+      const reordered = Object.fromEntries(Object.entries(record).reverse());
+      const matching = await upload(app, "commit", backupPayload([reordered]), headers);
+      expect(matching.statusCode).toBe(200);
+      expect(matching.json()).toMatchObject({ committed: true, newCases: 1 });
+      expect(await store.listCases(true)).toHaveLength(1);
+      expect(await store.listAuditEvents()).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
   });
 
   it("skips malformed, duplicate, and missing-patient records without leaking payload values", async () => {

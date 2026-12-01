@@ -114,7 +114,7 @@ Create response includes the raw code once:
 
 When `IPHONE_BACKUP_IMPORT_ENABLED=false`, the endpoints return `404` so environments that have not approved import do not expose an active import surface. Session endpoints also require `IPHONE_IMPORT_SESSION_ENABLED=true`.
 
-The dry-run response is count-only:
+The dry-run response contains counts and warnings. Direct dry-run also returns an opaque `previewToken`. Send it in the `X-Import-Preview-Token` header when committing the same JSON or multipart backup. The token binds the backup case rows and import format to the authenticated admin for 10 minutes. JSON object key order and formatting are ignored. Commit returns HTTP 400 `invalid_import_preview` for missing, changed, expired, or foreign-actor tokens. Run a new preview after that error. The token is signed by the running backend process, so a restart or a different backend instance also requires a new preview. Commit rechecks the cases against current backend data.
 
 ```json
 {
@@ -174,6 +174,7 @@ Use `--dry-run-only` to prove parsing/counts without writing records. Use `--ski
 - Re-importing the same backup is idempotent and should report unchanged records rather than creating duplicates.
 - Imported records update existing backend records only when the iPhone record is newer than the backend record.
 - If the backend record is newer, deleted, or differs at the same timestamp, the import reports a conflict and does not overwrite it.
+- For an existing case, omitting `digitalCase`, `deliveryMode`, `shipDate`, `estimatedArrivalAtCdl`, or `nextWalkoverDate` preserves the backend value. An explicit JSON `null` or empty string still clears the field on an accepted update. For new cases, omitted fields start as `null`.
 - Commit creates metadata-only audit events with action `iphone_backup_import`.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - The importer does not hard-delete records.

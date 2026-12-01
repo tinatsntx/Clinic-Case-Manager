@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { CaseStore } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
@@ -48,6 +48,7 @@ interface ImportInput {
 
 interface PreparedCase {
   envelope: CDLCaseSyncEnvelope;
+  omittedFields: PreservedField[];
   duplicate: boolean;
   warningKeys: Set<string>;
 }
@@ -70,6 +71,34 @@ const backupPayloadSchema = z
 // v6 adds device-only `settings` and `history` blocks (iPhone IP-05a). The web import never reads or keeps them.
 const supportedSchemaVersions = new Set([1, 2, 3, 4, 5, 6]);
 const sourceClient = "web-import";
+const preservedFields = ["digitalCase", "deliveryMode", "shipDate", "estimatedArrivalAtCdl", "nextWalkoverDate"] as const;
+type PreservedField = typeof preservedFields[number];
+const previewSigningKey = randomBytes(32);
+const previewTtlMs = 10 * 60 * 1000;
+
+function previewSignature(input: ImportInput, actor: Actor, expiresAt: number): Buffer {
+  return createHmac("sha256", previewSigningKey)
+    .update(JSON.stringify(
+      [expiresAt, actor.authMode, actor.id, input.sourceType, [...input.warningKeys], input.payload],
+      (_key, value: unknown) => {
+        const object = asObject(value);
+        return object ? Object.fromEntries(Object.keys(object).sort().map((key) => [key, object[key]])) : value;
+      }
+    ))
+    .digest();
+}
+
+function verifyPreviewToken(input: ImportInput, actor: Actor, token: string | undefined): void {
+  const parsed = /^(\d{1,15})\.([0-9a-f]{64})$/.exec(token ?? "");
+  if (parsed) {
+    const expiresAt = Number(parsed[1]);
+    if (expiresAt > Date.now() &&
+        timingSafeEqual(Buffer.from(parsed[2], "hex"), previewSignature(input, actor, expiresAt))) {
+      return;
+    }
+  }
+  throw new IPhoneBackupImportError("invalid_import_preview", "Run a new preview before importing.");
+}
 
 const warningText: Record<string, string> = {
   attachments_present: "Attachment/photo references were present and were not imported.",
@@ -476,7 +505,12 @@ function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
 
   const duplicate = seenIds.has(id);
   seenIds.add(id);
-  return { envelope: validEnvelope.data, duplicate, warningKeys };
+  const omittedFields = preservedFields.filter((field) => !Object.hasOwn(record, field));
+  return { envelope: validEnvelope.data, omittedFields, duplicate, warningKeys };
+}
+
+function preserveField<Field extends PreservedField>(incoming: CDLCaseRecord, current: CDLCaseRecord, field: Field): void {
+  incoming[field] = current[field];
 }
 
 async function decisionFor(store: CaseStore, prepared: PreparedCase): Promise<ImportDecision> {
@@ -489,6 +523,9 @@ async function decisionFor(store: CaseStore, prepared: PreparedCase): Promise<Im
     return { kind: "new", warningKeys: prepared.warningKeys, incoming: prepared.envelope };
   }
 
+  for (const field of prepared.omittedFields) {
+    preserveField(prepared.envelope.record, current.record, field);
+  }
   const incomingUpdatedAt = Date.parse(prepared.envelope.sync.updatedAt);
   const currentUpdatedAt = Date.parse(current.sync.updatedAt);
   if (current.sync.deletedAt || incomingUpdatedAt < currentUpdatedAt) {
@@ -602,6 +639,29 @@ export class IPhoneBackupImportService {
 
   async commitFiles(files: IPhoneBackupImportUploadFile[], actor: Actor): Promise<IPhoneBackupImportSummary> {
     return this.commitInput(importInputFromFiles(files, this.maxBytes), actor);
+  }
+
+  async previewUpload(body: unknown, files: IPhoneBackupImportUploadFile[] | null, actor: Actor) {
+    const input = this.uploadInput(body, files);
+    const summary = await this.dryRunInput(input);
+    const expiresAt = Date.now() + previewTtlMs;
+    const signature = previewSignature(input, actor, expiresAt).toString("hex");
+    return { ...summary, previewToken: `${expiresAt}.${signature}` };
+  }
+
+  async commitPreviewedUpload(
+    body: unknown,
+    files: IPhoneBackupImportUploadFile[] | null,
+    actor: Actor,
+    previewToken: string | undefined
+  ): Promise<IPhoneBackupImportSummary> {
+    const input = this.uploadInput(body, files);
+    verifyPreviewToken(input, actor, previewToken);
+    return this.commitInput(input, actor);
+  }
+
+  private uploadInput(body: unknown, files: IPhoneBackupImportUploadFile[] | null): ImportInput {
+    return files ? importInputFromFiles(files, this.maxBytes) : importInputFromBody(body, this.maxBytes);
   }
 
   private async dryRunInput(input: ImportInput): Promise<IPhoneBackupImportSummary> {

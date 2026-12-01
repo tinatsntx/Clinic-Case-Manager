@@ -228,8 +228,9 @@ describe("iPhone import smoke runner", () => {
       calls.push({ path: parsed.pathname, method, filenames, contentType });
 
       if (parsed.pathname === "/health") return jsonResponse({ ok: true });
-      if (parsed.pathname.endsWith("/dry-run")) return jsonResponse(summary());
+      if (parsed.pathname.endsWith("/dry-run")) return jsonResponse({ ...summary(), previewToken: "synthetic-preview-token" });
       if (parsed.pathname.endsWith("/commit")) {
+        expect(new Headers(options.headers).get("x-import-preview-token")).toBe("synthetic-preview-token");
         commitCalls += 1;
         return jsonResponse(summary(commitCalls === 1
           ? { committed: true }

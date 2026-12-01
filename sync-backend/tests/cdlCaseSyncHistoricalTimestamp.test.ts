@@ -70,11 +70,19 @@ describe("iPhone pull feed after writes with historical timestamps", () => {
     expect(initial.cases).toBe(syntheticSeedCases.length);
 
     const imported = Array.from({ length: 5 }, (_, i) => syntheticBackupCase(i + 1));
+    const payload = { schemaVersion: 5, cdlCases: imported };
+    const preview = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload
+    });
+    expect(preview.statusCode).toBe(200);
     const commit = await app.inject({
       method: "POST",
       url: "/v1/imports/iphone-backup/commit",
-      headers: adminHeaders,
-      payload: { schemaVersion: 5, cdlCases: imported }
+      headers: { ...adminHeaders, "x-import-preview-token": preview.json().previewToken },
+      payload
     });
     expect(commit.statusCode).toBe(200);
     expect(commit.json()).toMatchObject({ newCases: 5, committed: true });

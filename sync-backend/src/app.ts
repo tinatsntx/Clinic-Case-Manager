@@ -69,11 +69,13 @@ import { LabWorkLogImportService } from "./services/labWorkLogImportService";
 export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "req.headers.authorization",
   "req.headers[\"x-import-session-code\"]",
+  "req.headers[\"x-import-preview-token\"]",
   "req.headers[\"x-dev-user\"]",
   "req.headers[\"x-dev-role\"]",
   "req.headers[\"if-match\"]",
   "headers.authorization",
   "headers[\"x-import-session-code\"]",
+  "headers[\"x-import-preview-token\"]",
   "headers[\"x-dev-user\"]",
   "headers[\"x-dev-role\"]",
   "headers[\"if-match\"]",
@@ -542,6 +544,7 @@ export function buildApp({
       "X-Dev-Role",
       "X-Dev-User",
       "X-Import-Session-Code",
+      "X-Import-Preview-Token",
       requestIdHeader
     ],
     exposedHeaders: [requestIdHeader]

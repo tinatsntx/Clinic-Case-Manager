@@ -129,7 +129,8 @@ export function registerImportRoutes(
       }
       try {
         const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
-        return reply.send(files ? await importService.dryRunFiles(files) : await importService.dryRun(request.body));
+        return reply.header("Cache-Control", "no-store")
+          .send(await importService.previewUpload(request.body, files, request.actor!));
       } catch (error) {
         return handleImportError(error, reply);
       }
@@ -145,9 +146,10 @@ export function registerImportRoutes(
       }
       try {
         const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
-        return reply.send(
-          files ? await importService.commitFiles(files, request.actor!) : await importService.commit(request.body, request.actor!)
-        );
+        const token = request.headers["x-import-preview-token"];
+        return reply.send(await importService.commitPreviewedUpload(
+          request.body, files, request.actor!, typeof token === "string" ? token : undefined
+        ));
       } catch (error) {
         return handleImportError(error, reply);
       }

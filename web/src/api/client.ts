@@ -122,6 +122,8 @@ export interface StaffLink extends StaffLinkEdit {
   updatedBy: string;
 }
 
+export type IPhoneBackupImportPreview = IPhoneBackupImportSummary & { previewToken: string };
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   listClinicSettings?(): Promise<ClinicSettings | null>;
@@ -272,8 +274,8 @@ export interface ApiClient {
     expectedRehearsal: CaseProofSyntheticTrialHandoffRehearsal
   ): Promise<CaseProofSyntheticTrialHandoffRehearsal>;
   exportBackendData(): Promise<BackendExportDocument>;
-  dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
-  commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
+  dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportPreview>;
+  commitIphoneBackup(payload: unknown | FormData, previewToken: string): Promise<IPhoneBackupImportSummary>;
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
   getIphoneImportSession(id: string): Promise<IPhoneImportSession>;
   cancelIphoneImportSession(id: string): Promise<IPhoneImportSession>;
@@ -3648,13 +3650,14 @@ export function createApiClient({
     },
     exportBackendData: () => request<BackendExportDocument>("/v1/exports/backend-data"),
     dryRunIphoneBackup: (payload) =>
-      request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
+      request<IPhoneBackupImportPreview>("/v1/imports/iphone-backup/dry-run", {
         method: "POST",
         body: isFormData(payload) ? payload : JSON.stringify(payload)
       }),
-    commitIphoneBackup: (payload) =>
+    commitIphoneBackup: (payload, previewToken) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/commit", {
         method: "POST",
+        headers: { "X-Import-Preview-Token": previewToken },
         body: isFormData(payload) ? payload : JSON.stringify(payload)
       }),
     createIphoneImportSession: () =>

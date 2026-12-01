@@ -1,12 +1,21 @@
 import { AlertTriangle, CheckCircle2, Copy, Download, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, type ApiClient, type IPhoneBackupImportPreview } from "../api/client";
 import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
 import { useContext, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { webConfig } from "../config";
 import { FailureMessage, staffFailure, type StaffFailure } from "../components/SupportReference";
 
+function isInvalidImportPreview(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 400 &&
+    typeof error.body === "object" && error.body !== null &&
+    "error" in error.body && error.body.error === "invalid_import_preview";
+}
+
 function importErrorMessage(error: unknown): string {
+  if (isInvalidImportPreview(error)) {
+    return "Run a new preview before importing.";
+  }
   if (error instanceof ApiError) {
     if (error.status === 404 || error.status === 403) {
       return "iPhone backup import is not enabled for this environment or your role.";
@@ -218,7 +227,7 @@ export function ImportPage({
   const ownsScope = useContext(ClinicSessionOwnership);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [backupPayload, setBackupPayload] = useState<unknown | FormData | null>(null);
-  const [dryRun, setDryRun] = useState<IPhoneBackupImportSummary | null>(null);
+  const [dryRun, setDryRun] = useState<IPhoneBackupImportPreview | null>(null);
   const [commitResult, setCommitResult] = useState<IPhoneBackupImportSummary | null>(null);
   const [loading, setLoading] = useState<"dry-run" | "commit" | null>(null);
   const [error, setError] = useState<StaffFailure | null>(null);
@@ -299,6 +308,7 @@ export function ImportPage({
     }
     setLoading("dry-run");
     setError(null);
+    setDryRun(null);
     setCommitResult(null);
     try {
       const result = await apiClient.dryRunIphoneBackup(backupPayload);
@@ -311,19 +321,22 @@ export function ImportPage({
   }
 
   async function commitImport() {
-    if (!backupPayload || !dryRun) {
+    if (!backupPayload || !dryRun?.previewToken) {
       setError("Run a dry-run before importing.");
       return;
     }
     setLoading("commit");
     setError(null);
     try {
-      const result = await apiClient.commitIphoneBackup(backupPayload);
+      const result = await apiClient.commitIphoneBackup(backupPayload, dryRun.previewToken);
       if (!ownsScope()) return;
       setCommitResult(result);
       await onImported();
     } catch (err) {
-      if (ownsScope()) setError(staffFailure(importErrorMessage(err), err));
+      if (ownsScope()) {
+        if (isInvalidImportPreview(err)) setDryRun(null);
+        setError(staffFailure(importErrorMessage(err), err));
+      }
     } finally {
       if (ownsScope()) setLoading(null);
     }
@@ -468,7 +481,7 @@ export function ImportPage({
             className="primary-button"
             type="button"
             onClick={() => void commitImport()}
-            disabled={!dryRun || importableCount === 0 || loading !== null}
+            disabled={!dryRun?.previewToken || importableCount === 0 || loading !== null}
           >
             <Upload size={18} /> {loading === "commit" ? "Importing..." : "Import cases"}
           </button>

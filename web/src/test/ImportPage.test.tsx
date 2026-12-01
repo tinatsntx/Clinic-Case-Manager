@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type ApiClient, type BackendExportDocument } from "../api/client";
+import { ApiError, createApiClient, type ApiClient, type BackendExportDocument } from "../api/client";
 import { ImportPage } from "../pages/ImportPage";
 
 afterEach(() => {
@@ -106,6 +106,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       conflicts: 0,
       skipped: 0,
       warnings: [],
+      previewToken: "synthetic-preview-token",
       committed: false
     }),
     commitIphoneBackup: vi.fn().mockResolvedValue(null),
@@ -141,6 +142,32 @@ it("shows a support reference after a failed import preview", async () => {
   expect(await screen.findByText("The backend could not process that backup metadata file.")).toBeInTheDocument();
   expect(screen.getByText("Support reference: fedcba98")).toBeInTheDocument();
   expect(screen.queryByText("Fictional Patient, F1234")).not.toBeInTheDocument();
+});
+
+it("sends the preview token and asks for a fresh preview when commit rejects it", async () => {
+  const user = userEvent.setup();
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(
+    JSON.stringify({ error: "invalid_import_preview" }), { status: 400 }
+  ));
+  const client = createApiClient({
+    baseUrl: "https://synthetic.example.invalid", getSession: () => null, devAuthEnabled: false, authMode: "oidc"
+  });
+  const summary = await makeApi().dryRunIphoneBackup({});
+  const api = makeApi({
+    dryRunIphoneBackup: vi.fn().mockResolvedValue({ ...summary, newCases: 1 }),
+    commitIphoneBackup: client.commitIphoneBackup
+  });
+  render(<ImportPage apiClient={api} onImported={async () => {}} />);
+
+  await user.upload(screen.getByLabelText("iPhone metadata JSON file"), new File(["{}"], "metadata.json"));
+  await user.click(screen.getByRole("button", { name: "Preview import" }));
+  const commit = screen.getByRole("button", { name: "Import cases" });
+  await waitFor(() => expect(commit).toBeEnabled());
+  await user.click(commit);
+
+  expect(await screen.findByText("Run a new preview before importing.")).toBeInTheDocument();
+  expect(commit).toBeDisabled();
+  expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("x-import-preview-token")).toBe(summary.previewToken);
 });
 
 describe("ImportPage export backend data button", () => {

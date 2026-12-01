@@ -84,6 +84,7 @@ export interface AppConfig {
   supportFailureDrillEnabled: boolean;
   writesPaused: boolean;
   deviceRecordPushAdvertised: boolean;
+  doctorContactAuthorityFeedEnabled: boolean;
   iphoneMinWriteBuild?: number;
   iphoneFrozenActorIds: ReadonlySet<string>;
   requestBodyLimitBytes: number;
@@ -604,6 +605,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("DEVICE_RECORD_PUSH_ADVERTISED must be true, false, 1 or 0.");
   }
   const deviceRecordPushAdvertised = devicePushFlag === "true" || devicePushFlag === "1";
+  // Build 677 and earlier reconcile doctor contacts from /v1/doctor-contacts with no marker check, and can
+  // remove or replace recovered phone contacts. Production 7ce4d0bd has no such route, so keep it 404 unless
+  // contact reconciliation is explicitly approved.
+  const contactFeedFlag = env.DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED?.trim().toLowerCase() || "false";
+  if (!["true", "false", "1", "0"].includes(contactFeedFlag)) {
+    throw new Error("DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED must be true, false, 1 or 0.");
+  }
+  const doctorContactAuthorityFeedEnabled = contactFeedFlag === "true" || contactFeedFlag === "1";
   const minBuildSetting = env.IPHONE_MIN_WRITE_BUILD?.trim();
   const iphoneMinWriteBuild = parseIPhoneBuild(minBuildSetting);
   if (minBuildSetting && iphoneMinWriteBuild === undefined) {
@@ -1285,6 +1294,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     supportFailureDrillEnabled,
     writesPaused,
     deviceRecordPushAdvertised,
+    doctorContactAuthorityFeedEnabled,
     iphoneMinWriteBuild,
     iphoneFrozenActorIds,
     logLevel: env.LOG_LEVEL || (nodeEnv === "production" ? "info" : "warn"),
@@ -1379,6 +1389,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     supportFailureDrillEnabled: false,
     writesPaused: false,
     deviceRecordPushAdvertised: false,
+    doctorContactAuthorityFeedEnabled: false,
     iphoneFrozenActorIds: new Set(),
     requestBodyLimitBytes: 1_048_576,
     rateLimitMax: 10_000,

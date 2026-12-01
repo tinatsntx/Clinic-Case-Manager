@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
-import { testConfig, type AppConfig } from "../src/config";
+import { loadConfig, testConfig, type AppConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { doctorContactItemSchema } from "../src/validation/doctorContact";
 import { deviceRecords } from "./fixtures/deviceRecordPush";
@@ -24,7 +24,7 @@ afterEach(async () => {
 function setup(overrides: Partial<AppConfig> = {}, logStream?: { write(line: string): void }) {
   const store = new MemoryCaseStore();
   app = buildApp({
-    config: testConfig({ doctorContactSyncEnabled: true, operationalAssetSyncEnabled: true, pendingReviewSyncEnabled: true, ...overrides }),
+    config: testConfig({ doctorContactSyncEnabled: true, doctorContactAuthorityFeedEnabled: true, operationalAssetSyncEnabled: true, pendingReviewSyncEnabled: true, ...overrides }),
     store,
     logStream
   });
@@ -38,6 +38,23 @@ function setup(overrides: Partial<AppConfig> = {}, logStream?: { write(line: str
     request
   };
 }
+
+describe("doctor contact authority feed gate (BE-31)", () => {
+  it("stays 404 when doctor-contact sync is on but the authority feed is not approved", async () => {
+    // Build 677 reconciles /v1/doctor-contacts without a marker check; production 7ce4d0bd has no such route.
+    const gated = setup({ doctorContactAuthorityFeedEnabled: false });
+    expect((await gated.read()).statusCode).toBe(404);
+    expect((await gated.change("PUT", 1)).statusCode).toBe(404);
+    expect((await gated.change("DELETE", 1)).statusCode).toBe(404);
+    await app!.close();
+  });
+
+  it("is off by default even when DOCTOR_CONTACT_SYNC_ENABLED is true", () => {
+    expect(loadConfig({ DOCTOR_CONTACT_SYNC_ENABLED: "true" }).doctorContactAuthorityFeedEnabled).toBe(false);
+    expect(loadConfig({ DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED: "1" }).doctorContactAuthorityFeedEnabled).toBe(true);
+    expect(() => loadConfig({ DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED: "yes" })).toThrow();
+  });
+});
 
 describe("doctor contact authority", () => {
   it.each(["PUT", "DELETE"] as const)("applies gate, role, write pause and preconditions for %s", async (method) => {

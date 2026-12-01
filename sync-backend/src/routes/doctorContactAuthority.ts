@@ -41,7 +41,9 @@ function cursorReset(reply: FastifyReply) {
 
 export function registerDoctorContactAuthorityRoutes(app: FastifyInstance, config: AppConfig, store: Partial<DoctorContactAuthorityStore>) {
   async function gate(_request: FastifyRequest, reply: FastifyReply) {
-    if (!config.doctorContactSyncEnabled) return reply.code(404).send({ error: "not_found" });
+    if (!config.doctorContactSyncEnabled || !config.doctorContactAuthorityFeedEnabled) {
+      return reply.code(404).send({ error: "not_found" });
+    }
   }
 
   app.get<{ Querystring: { cursor?: unknown; since?: unknown } }>(

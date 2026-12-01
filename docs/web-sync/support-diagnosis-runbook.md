@@ -70,8 +70,11 @@ Deploy the case archive breaker and iPhone containment together. Start with devi
 | `DEVICE_RECORD_PUSH_ADVERTISED` | Off | `true`, `false`, `1`, or `0`, ignoring case and surrounding whitespace |
 | `IPHONE_MIN_WRITE_BUILD` | Unset | A positive base-10 integer up to `9007199254740991` |
 | `IPHONE_FROZEN_ACTOR_IDS` | Empty | A JSON array of exact, case-sensitive authenticated actor IDs, for example `["synthetic-operator"]` |
+| `DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED` | Off | `true`, `false`, `1`, or `0`. Also requires `DOCTOR_CONTACT_SYNC_ENABLED` |
 
 Blank settings use their defaults. Invalid settings prevent startup. Apply the same settings to every API instance, restart and drain instances with the old settings before relying on a hold. The startup log records the configured device-push flag, minimum build and frozen actor count. Keep the actor IDs in the environment and share only the count in support evidence.
+
+Keep `DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED` off. While it is off, `GET`, `PUT` and `DELETE /v1/doctor-contacts` return HTTP 404 `not_found`, as on production `7ce4d0bd`, which has no such route. This holds even with `DOCTOR_CONTACT_SYNC_ENABLED` on. Builds up to 677 read that feed with no marker check, and can remove or replace doctor contacts held only on the phone. Turn it on only after contact reconciliation is explicitly approved.
 
 With advertisement off, the three device lists omit the marker and the matching push routes return HTTP 404 with `error` set to `not_found`. Build 677 treats this as a disabled route and clears the provisional unsent attempt. A 503 on a device push can leave the submitted revision fenced until a full pull reconciles it.
 

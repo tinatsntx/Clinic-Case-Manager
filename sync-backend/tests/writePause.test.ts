@@ -51,6 +51,7 @@ function buildPausedApp() {
       writesPaused: true,
       clinicSettingsSyncEnabled: true,
       doctorContactSyncEnabled: true,
+      doctorContactAuthorityFeedEnabled: true,
       operationalAssetSyncEnabled: true,
       pendingReviewSyncEnabled: true,
       supportFailureDrillEnabled: true,

@@ -40,7 +40,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL clinic staff links", () => {
     await runMigrations(url.href, { createPool: (target) => boundPool(target) });
     pool = boundPool(url.href, 4);
     const store = new PostgresCaseStore(url.href, pool);
-    app = buildApp({ config: testConfig({ iphoneBidirectionalSyncEnabled: true, doctorContactSyncEnabled: true }), store });
+    app = buildApp({ config: testConfig({ iphoneBidirectionalSyncEnabled: true, doctorContactSyncEnabled: true, doctorContactAuthorityFeedEnabled: true }), store });
   }, 60_000);
 
   afterAll(async () => {

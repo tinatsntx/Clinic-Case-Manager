@@ -293,22 +293,43 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     (transaction?.audits ?? this.auditEvents).push(clone(event));
   }
 
+  async getCasesByIds(stableIds: string[]): Promise<Map<string, CDLCaseSyncEnvelope>> {
+    const found = new Map<string, CDLCaseSyncEnvelope>();
+    for (const id of stableIds) {
+      const existing = this.caseInView(id);
+      if (existing) {
+        found.set(id, clone(existing));
+      }
+    }
+    return found;
+  }
+
   async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
     // No await between content and positions: one atomic in-memory snapshot.
-    const rows = [...this.cases.values()].map(envelope => ({
-      envelope: clone(envelope),
-      position: { xid: this.caseSyncXids.get(envelope.sync.stableId)!.toString(), stableId: envelope.sync.stableId }
-    })).filter(({position}) =>
-      (!options.stableIds || options.stableIds.includes(position.stableId)) &&
-      (!options.after || BigInt(position.xid) > BigInt(options.after.xid) ||
-        (position.xid === options.after.xid && position.stableId > options.after.stableId))
-    ).sort((a, b) => {
-      const xidOrder = BigInt(a.position.xid) < BigInt(b.position.xid) ? -1 : BigInt(a.position.xid) > BigInt(b.position.xid) ? 1 : 0;
-      return (xidOrder || a.position.stableId.localeCompare(b.position.stableId)) * (options.descending ? -1 : 1);
-    });
+    const stableIdSet = options.stableIds ? new Set(options.stableIds) : null;
+    const afterXid = options.after ? BigInt(options.after.xid) : null;
+    const filtered = [...this.cases.values()]
+      .map(envelope => ({
+        envelope,
+        xid: this.caseSyncXids.get(envelope.sync.stableId)!,
+        stableId: envelope.sync.stableId
+      }))
+      .filter(({ xid, stableId }) =>
+        (!stableIdSet || stableIdSet.has(stableId)) &&
+        (!options.after || xid > afterXid! || (xid === afterXid! && stableId > options.after.stableId))
+      )
+      .sort((a, b) => {
+        const xidOrder = a.xid < b.xid ? -1 : a.xid > b.xid ? 1 : 0;
+        return (xidOrder || a.stableId.localeCompare(b.stableId)) * (options.descending ? -1 : 1);
+      })
+      .slice(0, options.limit)
+      .map(({ envelope, xid, stableId }) => ({
+        envelope: clone(envelope),
+        position: { xid: xid.toString(), stableId }
+      }));
     const snapshotXmax = (this.lastCaseSyncXid + 1n).toString();
     return {
-      rows: rows.slice(0, options.limit),
+      rows: filtered,
       feedEpoch: this.syncFeedEpoch.feedEpoch,
       snapshotXmax,
       cursorKnown: !options.cursorStableId || this.cases.has(options.cursorStableId),

@@ -130,6 +130,7 @@ export interface CaseStore extends BulkArchiveStore, Partial<DoctorContactAuthor
   }>;
   listArchivedCasePage(limit: number, after?: ArchivedCasePosition): Promise<PositionedCase<ArchivedCasePosition>[]>;
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
+  getCasesByIds?(stableIds: string[]): Promise<Map<string, CDLCaseSyncEnvelope>>;
   listArchivedCaseIds(stableIds: string[]): Promise<string[]>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;
   /**

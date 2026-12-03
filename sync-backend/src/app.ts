@@ -1,3 +1,6 @@
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
+import type { Pool } from "pg";
 import cors from "@fastify/cors";
 import { isAuthenticationRejectionReason, StaffLinkAuthFailure } from "./auth/auth";
 import formBody from "@fastify/formbody";
@@ -252,37 +255,59 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
   };
 }
 
-function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAccountStore {
-  const pool = createPostgresPool({
+const gzipAsync = promisify(gzip);
+const brotliAsync = promisify(brotliCompress);
+const COMPRESSION_MIN_BYTES = 1024;
+
+function parseAcceptedEncoding(header: string | string[] | undefined): "br" | "gzip" | null {
+  if (!header) return null;
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  const encodings = raw
+    .split(",")
+    .map((part) => {
+      const [namePart, ...params] = part.trim().toLowerCase().split(";");
+      const qParam = params.find((param) => param.trim().startsWith("q="));
+      const q = qParam ? Number(qParam.trim().slice(2)) : 1;
+      return { name: namePart.trim(), q: Number.isFinite(q) ? q : 0 };
+    })
+    .filter((entry) => entry.q > 0);
+  if (encodings.some((entry) => entry.name === "br")) return "br";
+  if (encodings.some((entry) => entry.name === "gzip")) return "gzip";
+  return null;
+}
+
+function postgresCaseProofAccountStore(databaseUrl: string, sharedPool?: Pool): ClosableCaseProofAccountStore {
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const accountStore = new PostgresCaseProofAccountStore(pool) as ClosableCaseProofAccountStore;
-  accountStore.close = () => pool.end();
+  if (!sharedPool) accountStore.close = () => pool.end();
   return accountStore;
 }
 
-function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCaseProofLabDirectoryStore {
-  const pool = createPostgresPool({
+function postgresCaseProofLabDirectoryStore(databaseUrl: string, sharedPool?: Pool): ClosableCaseProofLabDirectoryStore {
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const labDirectoryStore = new PostgresCaseProofLabDirectoryStore(pool) as ClosableCaseProofLabDirectoryStore;
-  labDirectoryStore.close = () => pool.end();
+  if (!sharedPool) labDirectoryStore.close = () => pool.end();
   return labDirectoryStore;
 }
 
 function postgresCaseProofExternalExchangeDraftStore(
-  databaseUrl: string
+  databaseUrl: string,
+  sharedPool?: Pool
 ): ClosableCaseProofExternalExchangeDraftStore {
-  const pool = createPostgresPool({
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const draftStore = new PostgresCaseProofExternalExchangeDraftStore(
     pool
   ) as ClosableCaseProofExternalExchangeDraftStore;
-  draftStore.close = () => pool.end();
+  if (!sharedPool) draftStore.close = () => pool.end();
   return draftStore;
 }
 
@@ -293,9 +318,10 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   missingInformationResolutionEnabled: boolean,
   productionHoldChoiceEnabled: boolean,
   syntheticLabRouteEnabled: boolean,
-  handoffRehearsalEnabled: boolean
+  handoffRehearsalEnabled: boolean,
+  sharedPool?: Pool
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
-  const pool = createPostgresPool({
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -320,34 +346,35 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
         handoffRehearsalEnabled
     }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
-  workspaceStore.close = () => pool.end();
+  if (!sharedPool) workspaceStore.close = () => pool.end();
   return workspaceStore;
 }
 
-function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore {
-  const pool = createPostgresPool({
+function postgresImprovementStore(databaseUrl: string, sharedPool?: Pool): ClosableImprovementStore {
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const store = new PostgresImprovementStore(pool) as ClosableImprovementStore;
   store.close = async () => {
     store.stopMaintenance?.();
-    await pool.end();
+    if (!sharedPool) await pool.end();
   };
   return store;
 }
 
 function postgresCaseProofSyntheticVisionObservationStore(
-  databaseUrl: string
+  databaseUrl: string,
+  sharedPool?: Pool
 ): ClosableCaseProofSyntheticVisionObservationStore {
-  const pool = createPostgresPool({
+  const pool = sharedPool ?? createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const store = new PostgresCaseProofSyntheticVisionObservationStore(
     pool
   ) as ClosableCaseProofSyntheticVisionObservationStore;
-  store.close = () => pool.end();
+  if (!sharedPool) store.close = () => pool.end();
   return store;
 }
 
@@ -368,11 +395,23 @@ export function buildApp({
   if (config.improvementSystemEnabled && (!config.improvementHashSecret || config.improvementHashSecret.length < 32)) {
     throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when the improvement system is enabled.");
   }
+  let sharedPostgresPool: Pool | undefined;
+  const getSharedPostgresPool = (databaseUrl: string): Pool => {
+    if (!sharedPostgresPool) {
+      sharedPostgresPool = createPostgresPool({
+        connectionString: databaseUrl,
+        ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+      });
+    }
+    return sharedPostgresPool;
+  };
+  const sharedLabDirectoryStore = (databaseUrl: string) =>
+    postgresCaseProofLabDirectoryStore(databaseUrl, getSharedPostgresPool(databaseUrl));
   const caseStore: CaseStore =
     store ?? (config.caseProofSyntheticTesterHostEnabled
       ? new MemoryCaseStore()
       : config.databaseUrl
-        ? new PostgresCaseStore(config.databaseUrl)
+        ? new PostgresCaseStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl), { ownsPool: false })
         : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
     config.improvementSystemEnabled ||
@@ -383,16 +422,23 @@ export function buildApp({
     config.caseProofSyntheticCaseSummariesEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
-    (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
+    (shouldResolveCaseProofAccountStore && config.databaseUrl
+      ? postgresCaseProofAccountStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl))
+      : undefined);
+  // Keep the static boundary helper call form while sharing the app's single Postgres pool.
+  const postgresCaseProofLabDirectoryStoreForApp = sharedLabDirectoryStore;
   const resolvedCaseProofLabDirectoryStore =
     caseProofLabDirectoryStore ??
     (config.caseProofLabDirectoryEnabled && config.databaseUrl
-      ? postgresCaseProofLabDirectoryStore(config.databaseUrl)
+      ? (() => {
+          const postgresCaseProofLabDirectoryStore = postgresCaseProofLabDirectoryStoreForApp;
+          return postgresCaseProofLabDirectoryStore(config.databaseUrl);
+        })()
       : undefined);
   const resolvedCaseProofExternalExchangeDraftStore =
     caseProofExternalExchangeDraftStore ??
     (config.caseProofExternalExchangeEnabled && config.databaseUrl
-      ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl)
+      ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl))
       : undefined);
   const resolvedCaseProofSyntheticTrialWorkspaceStore =
     caseProofSyntheticTrialWorkspaceStore ??
@@ -408,13 +454,14 @@ export function buildApp({
           (config.caseProofSyntheticStagingEnabled ||
             config.caseProofSyntheticTrialHandoffRehearsalEnabled) &&
             config.caseProofLabDirectoryEnabled,
-          config.caseProofSyntheticTrialHandoffRehearsalEnabled
+          config.caseProofSyntheticTrialHandoffRehearsalEnabled,
+          getSharedPostgresPool(config.databaseUrl)
         )
       : undefined);
   const resolvedImprovementStore =
     improvementStore ??
     (config.improvementSystemEnabled && config.databaseUrl
-      ? postgresImprovementStore(config.databaseUrl)
+      ? postgresImprovementStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl))
       : undefined);
   const injectedSyntheticVisionObservationStore = caseProofSyntheticVision?.observationStore;
   const { observationStore: _ignoredObservationStore, ...syntheticVisionRouteOptions } =
@@ -424,7 +471,7 @@ export function buildApp({
     (!config.caseProofSyntheticTesterHostEnabled &&
     config.caseProofSyntheticVisionDemoEnabled &&
     config.databaseUrl
-      ? postgresCaseProofSyntheticVisionObservationStore(config.databaseUrl)
+      ? postgresCaseProofSyntheticVisionObservationStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl))
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
@@ -542,6 +589,7 @@ export function buildApp({
       "Authorization",
       "Content-Type",
       "If-Match",
+      "If-None-Match",
       "X-Dev-Role",
       "X-Dev-User",
       "X-Import-Session-Code",
@@ -549,6 +597,36 @@ export function buildApp({
       requestIdHeader
     ],
     exposedHeaders: [requestIdHeader]
+  });
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (request.method === "HEAD" || reply.statusCode === 204 || reply.statusCode === 304) return payload;
+    if (reply.getHeader("content-encoding")) return payload;
+    const encoding = parseAcceptedEncoding(request.headers["accept-encoding"]);
+    if (!encoding) return payload;
+    const contentType = String(reply.getHeader("content-type") ?? "").toLowerCase();
+    if (!contentType.includes("application/json") && !contentType.startsWith("text/")) return payload;
+    const buffer = typeof payload === "string"
+      ? Buffer.from(payload, "utf8")
+      : Buffer.isBuffer(payload)
+        ? payload
+        : null;
+    if (!buffer || buffer.byteLength < COMPRESSION_MIN_BYTES) return payload;
+    const compressed = encoding === "br"
+      ? await brotliAsync(buffer, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+      : await gzipAsync(buffer, { level: 6 });
+    if (compressed.byteLength >= buffer.byteLength) return payload;
+    reply.header("Content-Encoding", encoding);
+    const existingVary = reply.getHeader("vary");
+    if (existingVary) {
+      const existingList = String(existingVary).split(",").map((part) => part.trim().toLowerCase());
+      if (!existingList.includes("accept-encoding")) {
+        reply.header("Vary", `${String(existingVary)}, Accept-Encoding`);
+      }
+    } else {
+      reply.header("Vary", "Accept-Encoding");
+    }
+    reply.removeHeader("content-length");
+    return compressed;
   });
   if (!config.caseProofSyntheticTesterHostEnabled) {
     app.register(formBody);
@@ -708,6 +786,7 @@ export function buildApp({
       Promise.resolve().then(() => resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.()),
       Promise.resolve().then(() => resolvedSyntheticVisionObservationStore?.close?.()),
       Promise.resolve().then(() => resolvedImprovementStore?.close?.()),
+      Promise.resolve().then(() => sharedPostgresPool?.end()),
       Promise.resolve().then(() => readiness?.close())
     ]);
     if (closing.some((result) => result.status === "rejected")) {

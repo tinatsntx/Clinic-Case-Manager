@@ -513,12 +513,18 @@ function preserveField<Field extends PreservedField>(incoming: CDLCaseRecord, cu
   incoming[field] = current[field];
 }
 
-async function decisionFor(store: CaseStore, prepared: PreparedCase): Promise<ImportDecision> {
+async function decisionFor(
+  store: CaseStore,
+  prepared: PreparedCase,
+  prefetchedById?: ReadonlyMap<string, CDLCaseSyncEnvelope>
+): Promise<ImportDecision> {
   if (prepared.duplicate) {
     return { kind: "skipped", warningKeys: new Set([...prepared.warningKeys, "duplicate_ids"]) };
   }
 
-  const current = await store.getCase(prepared.envelope.sync.stableId);
+  const current = prefetchedById !== undefined
+    ? (prefetchedById.get(prepared.envelope.sync.stableId) ?? null)
+    : await store.getCase(prepared.envelope.sync.stableId);
   if (!current) {
     return { kind: "new", warningKeys: prepared.warningKeys, incoming: prepared.envelope };
   }
@@ -553,7 +559,8 @@ async function decisionsFor(store: CaseStore, payload: z.infer<typeof backupPayl
   }
 
   const seenIds = new Set<string>();
-  const decisions: ImportDecision[] = [];
+  const preparedEntries: ({ kind: "prepared"; prepared: PreparedCase } | { kind: "invalid"; warningKeys: Set<string> })[] = [];
+  const lookupIds: string[] = [];
   for (const raw of payload.cdlCases) {
     const prepared = prepareCase(raw, seenIds);
     if (!prepared) {
@@ -562,10 +569,26 @@ async function decisionsFor(store: CaseStore, payload: z.infer<typeof backupPayl
       if (record && !stringField(record, "patientId")) {
         addWarning(warningKeys, "missing_patient_identifier");
       }
-      decisions.push({ kind: "skipped", warningKeys });
+      preparedEntries.push({ kind: "invalid", warningKeys });
       continue;
     }
-    decisions.push(await decisionFor(store, prepared));
+    if (!prepared.duplicate) {
+      lookupIds.push(prepared.envelope.sync.stableId);
+    }
+    preparedEntries.push({ kind: "prepared", prepared });
+  }
+
+  const prefetchedById = store.getCasesByIds && lookupIds.length > 0
+    ? await store.getCasesByIds(lookupIds)
+    : undefined;
+
+  const decisions: ImportDecision[] = [];
+  for (const entry of preparedEntries) {
+    if (entry.kind === "invalid") {
+      decisions.push({ kind: "skipped", warningKeys: entry.warningKeys });
+      continue;
+    }
+    decisions.push(await decisionFor(store, entry.prepared, prefetchedById));
   }
   return decisions;
 }

@@ -242,7 +242,7 @@ function topCaseTypeMix(rows: CDLCaseSyncEnvelope[]): ExecutiveReportSummaryRow[
 function providerWorkload(
   rows: CDLCaseSyncEnvelope[],
   overdue: CDLCaseSyncEnvelope[],
-  timeZone: string
+  reviewIds: ReadonlySet<string>
 ): ExecutiveReportProviderWorkload[] {
   const overdueIds = new Set(overdue.map((item) => item.record.id));
   const providers = new Map<string, ExecutiveReportProviderWorkload>();
@@ -251,7 +251,7 @@ function providerWorkload(
     const current = providers.get(providerName) ?? { providerName, open: 0, overdue: 0, review: 0 };
     current.open += 1;
     if (overdueIds.has(item.record.id)) current.overdue += 1;
-    if (hasCdlQualityIssues(item, timeZone)) current.review += 1;
+    if (reviewIds.has(item.record.id)) current.review += 1;
     providers.set(providerName, current);
   }
   return [...providers.values()]
@@ -317,15 +317,22 @@ export function buildExecutiveReport(
   const openRows = activeRows.filter((item) => isOpenCdlCase(item) && isOnOrBefore(item.record.caseDate, range.endKey, timeZone));
   const overdueRows = openRows.filter((item) => isOverdueAtCdl(item, range.endKey, turnaroundContext));
   const reviewRows = openRows.filter((item) => hasCdlQualityIssues(item, timeZone));
-  const returnSamples = activeRows.filter(
-    (item) => isInRange(returnedAt(item), range, timeZone) && clinicDayKeyFromIso(item.record.requestedReturnDate, timeZone)
-  );
-  const onTimeRows = returnSamples.filter((item) => {
+  const reviewRowIds = new Set(reviewRows.map((item) => item.record.id));
+  const returnSamples: CDLCaseSyncEnvelope[] = [];
+  const onTimeRows: CDLCaseSyncEnvelope[] = [];
+  const lateRows: CDLCaseSyncEnvelope[] = [];
+  for (const item of activeRows) {
     const returnedKey = clinicDayKeyFromIso(returnedAt(item), timeZone);
+    if (!returnedKey || returnedKey < range.startKey || returnedKey > range.endKey) continue;
     const requestedKey = clinicDayKeyFromIso(item.record.requestedReturnDate, timeZone);
-    return Boolean(returnedKey && requestedKey && returnedKey <= requestedKey);
-  });
-  const lateRows = returnSamples.filter((item) => !onTimeRows.some((onTime) => onTime.record.id === item.record.id));
+    if (!requestedKey) continue;
+    returnSamples.push(item);
+    if (returnedKey <= requestedKey) {
+      onTimeRows.push(item);
+    } else {
+      lateRows.push(item);
+    }
+  }
   const turnaroundValues = completedRows
     .map((item) => observedTurnaroundWorkdays(item.record, timeZone))
     .filter((value): value is number => value !== null);
@@ -425,7 +432,7 @@ export function buildExecutiveReport(
       note: "Snapshot count; no row-level web history yet"
     }
   ];
-  const providerRows = providerWorkload(openRows, overdueRows, timeZone);
+  const providerRows = providerWorkload(openRows, overdueRows, reviewRowIds);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({
     overdueCount: overdueRows.length,

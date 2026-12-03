@@ -247,8 +247,12 @@ export class CDLCaseService {
     return current;
   }
 
-  async createCase(input: CDLCaseSyncEnvelope, actor: Actor): Promise<CDLCaseSyncEnvelope> {
-    const current = await this.store.getCase(input.sync.stableId);
+  async createCase(
+    input: CDLCaseSyncEnvelope,
+    actor: Actor,
+    knownCurrent?: CDLCaseSyncEnvelope | null
+  ): Promise<CDLCaseSyncEnvelope> {
+    const current = knownCurrent === undefined ? await this.store.getCase(input.sync.stableId) : knownCurrent;
     if (current) {
       if (hiddenFromActor(current, actor)) {
         throw new SyncConflictError(conflictFor(current, input, actor));
@@ -285,11 +289,16 @@ export class CDLCaseService {
     return saved;
   }
 
-  async updateCase(id: string, input: CDLCaseSyncEnvelope, actor: Actor): Promise<CDLCaseSyncEnvelope> {
+  async updateCase(
+    id: string,
+    input: CDLCaseSyncEnvelope,
+    actor: Actor,
+    knownCurrent?: CDLCaseSyncEnvelope | null
+  ): Promise<CDLCaseSyncEnvelope> {
     if (id !== input.sync.stableId) {
       throw new NotFoundError("Case ID mismatch.");
     }
-    const current = await this.store.getCase(id);
+    const current = knownCurrent === undefined ? await this.store.getCase(id) : knownCurrent;
     if (!current || current.sync.deletedAt) {
       throw new NotFoundError("Case not found.");
     }

@@ -634,8 +634,8 @@ export class CDLCaseSyncService {
     }
     try {
       const saved = current
-        ? await this.caseService.updateCase(change.stableId, incoming, actor)
-        : await this.caseService.createCase(incoming, actor);
+        ? await this.caseService.updateCase(change.stableId, incoming, actor, current)
+        : await this.caseService.createCase(incoming, actor, null);
       return { accepted: { stableId: saved.sync.stableId, operation: "upsert", status: current ? "updated" : "inserted", syncVersion: saved.sync.syncVersion, case: saved } };
     } catch (error) {
       if (error instanceof SyncConflictError) {

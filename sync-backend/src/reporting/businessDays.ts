@@ -43,15 +43,28 @@ export function dayKey(parts: DayKeyParts): string {
   return `${parts.year}-${month}-${day}`;
 }
 
+const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dayKeyFormatterFor(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dayKeyFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    });
+    if (dayKeyFormatters.size >= 64) {
+      dayKeyFormatters.clear();
+    }
+    dayKeyFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /** Convert an instant to its clinic-local `YYYY-MM-DD` day key. */
 export function clinicDayKey(instant: Date, timeZone: string = DEFAULT_CLINIC_TIME_ZONE): string {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  });
-  return formatter.format(instant);
+  return dayKeyFormatterFor(timeZone).format(instant);
 }
 
 /**

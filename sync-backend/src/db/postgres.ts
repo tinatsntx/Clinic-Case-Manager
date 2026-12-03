@@ -720,10 +720,12 @@ function rowToStaffLink(row: Record<string, unknown>): StoredStaffLink {
 
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly connectionPool: QueryablePool;
+  private readonly ownsPool: boolean;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
   private archiveMaintenanceTimer?: ReturnType<typeof setInterval>;
 
-  constructor(databaseUrl: string, pool?: QueryablePool) {
+  constructor(databaseUrl: string, pool?: QueryablePool, options?: { ownsPool?: boolean }) {
+    this.ownsPool = options?.ownsPool ?? !pool;
     this.connectionPool = pool ?? createPostgresPool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
@@ -806,7 +808,11 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       for (const row of audits.rows) {
         charged.push(...chargesForArchiveAudit(String(row.id), String(row.actor_id), String(row.record_id), row.changed_fields as string[]));
       }
-      const active = await connection.query("SELECT count(*) FROM cdl_cases WHERE deleted_at IS NULL");
+      const sampleCap = Math.max(100, Math.ceil(((policy.maxItems + 1) * 100) / Math.max(1, policy.percent)));
+      const active = await connection.query(
+        "SELECT count(*) FROM (SELECT 1 FROM cdl_cases WHERE deleted_at IS NULL LIMIT $1) AS active_sample",
+        [sampleCap]
+      );
       const limit = archiveAllowance(Number(active.rows[0].count), policy);
       const held = exceedsAllowance(charged, charges, limit);
       if (!held) {
@@ -930,6 +936,24 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       [includeDeleted]
     );
     return result.rows.map(rowToEnvelope);
+  }
+
+  async getCasesByIds(stableIds: string[]): Promise<Map<string, CDLCaseSyncEnvelope>> {
+    const uniqueIds = [...new Set(stableIds)];
+    const found = new Map<string, CDLCaseSyncEnvelope>();
+    const chunkSize = 500;
+    for (let offset = 0; offset < uniqueIds.length; offset += chunkSize) {
+      const chunk = uniqueIds.slice(offset, offset + chunkSize);
+      const result = await this.pool.query(
+        "SELECT * FROM cdl_cases WHERE stable_id = ANY($1::uuid[])",
+        [chunk]
+      );
+      for (const row of result.rows) {
+        const envelope = rowToEnvelope(row);
+        found.set(envelope.sync.stableId, envelope);
+      }
+    }
+    return found;
   }
 
   async listActiveCasePage(limit: number, after?: CaseSyncPosition) {
@@ -1994,23 +2018,58 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         "DELETE FROM pending_reviews WHERE device_id = $1",
         [deviceId]
       );
-      for (const item of batch.items) {
+      if (batch.items.length > 10) {
+        const serializedItems = batch.items.map((item) => ({
+          stable_id: item.stableId,
+          conflicting_fields: item.conflictingFields,
+          server_sync_version: item.serverSyncVersion,
+          client_base_sync_version: item.clientBaseSyncVersion,
+          reason: item.reason,
+          detected_at: item.detectedAt
+        }));
         await connection.query(
           `INSERT INTO pending_reviews (
             device_id, stable_id, conflicting_fields, server_sync_version,
             client_base_sync_version, reason, detected_at, received_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [
-            deviceId,
-            item.stableId,
-            item.conflictingFields,
-            item.serverSyncVersion,
-            item.clientBaseSyncVersion,
-            item.reason,
-            item.detectedAt,
-            receivedAt
-          ]
+          )
+          SELECT
+            $1,
+            r.stable_id,
+            r.conflicting_fields,
+            r.server_sync_version,
+            r.client_base_sync_version,
+            r.reason,
+            r.detected_at,
+            $3
+          FROM jsonb_to_recordset($2::jsonb) AS r(
+            stable_id uuid,
+            conflicting_fields text[],
+            server_sync_version integer,
+            client_base_sync_version integer,
+            reason text,
+            detected_at timestamptz
+          )`,
+          [deviceId, JSON.stringify(serializedItems), receivedAt]
         );
+      } else {
+        for (const item of batch.items) {
+          await connection.query(
+            `INSERT INTO pending_reviews (
+              device_id, stable_id, conflicting_fields, server_sync_version,
+              client_base_sync_version, reason, detected_at, received_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [
+              deviceId,
+              item.stableId,
+              item.conflictingFields,
+              item.serverSyncVersion,
+              item.clientBaseSyncVersion,
+              item.reason,
+              item.detectedAt,
+              receivedAt
+            ]
+          );
+        }
       }
       await this.insertAudit(connection, pendingReviewPushAudit(deviceId, actor, receivedAt));
       return { deviceId, batch, storedAt: receivedAt };
@@ -2446,6 +2505,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
 
   async close(): Promise<void> {
     clearInterval(this.archiveMaintenanceTimer);
-    await this.connectionPool.end();
+    if (this.ownsPool) {
+      await this.connectionPool.end();
+    }
   }
 }

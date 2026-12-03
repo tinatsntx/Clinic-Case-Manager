@@ -16,11 +16,24 @@ export function registerDisabledClinicSettingsWriteRoute(app: FastifyInstance): 
   app.put(sectionPath, { onRequest: notFound }, notFound);
 }
 
-function sendSection(reply: FastifyReply, settings: ClinicSettingsRecord) {
-  return reply
-    .header("ETag", `"${settings.version}"`)
-    .header("Access-Control-Expose-Headers", `${requestIdHeader}, ETag`)
-    .send(settings);
+function matchesIfNoneMatch(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false;
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .some((token) => token === "*" || token === etag || token === `W/${etag}`);
+}
+
+function sendSection(reply: FastifyReply, settings: ClinicSettingsRecord, ifNoneMatch?: string | string[]) {
+  const etag = `"${settings.version}"`;
+  reply
+    .header("ETag", etag)
+    .header("Access-Control-Expose-Headers", `${requestIdHeader}, ETag`);
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return reply.code(304).send();
+  }
+  return reply.send(settings);
 }
 
 function safeFieldPath(section: ClinicSettingsSection, path: PropertyKey[]): string {
@@ -41,7 +54,7 @@ export function registerClinicSettingsRoutes(app: FastifyInstance, config: AppCo
   app.get<{ Params: { section: string } }>(sectionPath, readAccess, async (request, reply) => {
     const section = clinicSettingsSectionSchema.safeParse(request.params.section);
     if (!section.success) return reply.code(404).send({ error: "not_found" });
-    return sendSection(reply, await store.getClinicSettings(section.data));
+    return sendSection(reply, await store.getClinicSettings(section.data), request.headers["if-none-match"]);
   });
 
   app.put<{ Params: { section: string } }>(sectionPath, { preHandler: requireRole(config, "admin") }, async (request, reply) => {

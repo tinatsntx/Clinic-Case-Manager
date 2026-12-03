@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
 import { hasCdlQualityIssues, isOverdueAtCdl, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
-import { defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { buildTurnaroundEvaluationContext, defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope } from "../types";
 import { clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
@@ -46,6 +47,12 @@ export function CaseTable({
   currentOverdue?: CurrentOverdueResolution;
   onOpen: (id: string) => void;
 }) {
+  const evaluationContext = useMemo(
+    () => (currentOverdue ? undefined : buildTurnaroundEvaluationContext(comparisonCases, turnaroundSettings)),
+    [comparisonCases, currentOverdue, turnaroundSettings]
+  );
+  const now = new Date();
+  const nowDayKey = clinicDayKey(now);
   return (
     <div className="table-wrap">
       <table className="case-table">
@@ -66,7 +73,7 @@ export function CaseTable({
             const qualityIssue = hasCdlQualityIssues(item);
             const overdue = currentOverdue
               ? isResolvedOverdueCase(item, currentOverdue)
-              : isOverdueAtCdl(item, new Date(), turnaroundSettings, comparisonCases);
+              : isOverdueAtCdl(item, now, turnaroundSettings, comparisonCases, evaluationContext, nowDayKey);
             return (
               <tr key={item.record.id} className={qualityIssue || overdue ? "case-row--attention" : undefined}>
                 <td data-label="Patient">

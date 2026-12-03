@@ -129,17 +129,33 @@ export function CaseListPage({
     [scopedCases, loweredQuery, providerFilter, statusFilter]
   );
   const today = clinicDayKey(new Date());
-  const queueCounts = useMemo(
-    () =>
-      quickFilters.reduce(
-        (counts, filter) => {
-          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, currentOverdue, today)).length;
-          return counts;
-        },
-        {} as Record<QuickFilter, number>
-      ),
-    [currentOverdue, refinedCases, today]
-  );
+  const queueCounts = useMemo(() => {
+    const counts: Record<QuickFilter, number> = {
+      attention: 0,
+      open: 0,
+      overdue: 0,
+      review: 0,
+      "at-cdl": 0,
+      "due-today": 0,
+      "received-today": 0,
+      all: refinedCases.length
+    };
+    for (const item of refinedCases) {
+      const open = isOpenCdlCase(item);
+      const review = hasCdlQualityIssues(item);
+      const overdue = isResolvedOverdueCase(item, currentOverdue);
+      if (review || overdue) counts.attention += 1;
+      if (open) {
+        counts.open += 1;
+        if (isAtCdlCase(item)) counts["at-cdl"] += 1;
+        if (clinicDayKey(item.record.requestedReturnDate) === today) counts["due-today"] += 1;
+      }
+      if (overdue) counts.overdue += 1;
+      if (review) counts.review += 1;
+      if (clinicDayKey(item.record.receivedFromCdlAt) === today) counts["received-today"] += 1;
+    }
+    return counts;
+  }, [currentOverdue, refinedCases, today]);
   const filteredCases = useMemo(() => {
     return refinedCases
       .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, currentOverdue, today))

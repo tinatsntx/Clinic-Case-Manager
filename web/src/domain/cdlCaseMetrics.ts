@@ -3,7 +3,9 @@ import { elapsedBusinessDays, nextBusinessDayAfter, nextBusinessDayOnOrAfter } f
 import {
   defaultCdlTurnaroundRuleSettings,
   effectiveTurnaroundWorkdaysForCase,
-  type CdlTurnaroundRuleSettings
+  effectiveTurnaroundWorkdaysWithContext,
+  type CdlTurnaroundRuleSettings,
+  type TurnaroundEvaluationContext
 } from "./cdlTurnaroundPolicy";
 import { clinicDayKey, parseDate, startOfClinicDay } from "./clinicTime";
 
@@ -52,14 +54,18 @@ export function isOverdueAtCdl(
   item: CDLCaseSyncEnvelope,
   now: Date = new Date(),
   settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings(),
-  comparisonCases: CDLCaseSyncEnvelope[] = []
+  comparisonCases: CDLCaseSyncEnvelope[] = [],
+  evaluationContext?: TurnaroundEvaluationContext,
+  nowDayKey?: string
 ): boolean {
   if (item.sync.deletedAt || !isAwaitingCdlReturn(item, now)) {
     return false;
   }
   const sent = parseDate(item.record.sentToCdlAt);
-  const effectiveWorkdays = effectiveTurnaroundWorkdaysForCase(item.record, settings, comparisonCases).effectiveWorkdays;
-  return sent ? elapsedBusinessDays(clinicDayKey(sent), clinicDayKey(now)) > effectiveWorkdays : false;
+  const effectiveWorkdays = evaluationContext
+    ? effectiveTurnaroundWorkdaysWithContext(item.record, evaluationContext)
+    : effectiveTurnaroundWorkdaysForCase(item.record, settings, comparisonCases).effectiveWorkdays;
+  return sent ? elapsedBusinessDays(clinicDayKey(sent), nowDayKey ?? clinicDayKey(now)) > effectiveWorkdays : false;
 }
 
 export function nextCdlFollowUpEligibleDate(item: CDLCaseSyncEnvelope): Date | null {

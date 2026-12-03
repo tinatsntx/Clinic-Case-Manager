@@ -12,7 +12,7 @@ import {
   Stethoscope,
   Users
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, resolveCurrentOverdueCases, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
@@ -26,11 +26,13 @@ import type {
 } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 
+const dashboardDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 function formatDate(value: string | null | undefined): string {
   if (!value) {
     return "Not synced";
   }
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  return dashboardDateFormatter.format(new Date(value));
 }
 
 function formatCompactDate(value: string | null | undefined): string {
@@ -312,18 +314,57 @@ export function DashboardPage({
   onOpenReports: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
-  const currentOverdue = providedCurrentOverdue ?? resolveCurrentOverdueCases(cases, iphoneDashboardSnapshot, turnaroundSettings);
+  const currentOverdue = useMemo(
+    () => providedCurrentOverdue ?? resolveCurrentOverdueCases(cases, iphoneDashboardSnapshot, turnaroundSettings),
+    [cases, iphoneDashboardSnapshot, providedCurrentOverdue, turnaroundSettings]
+  );
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
-  const openCases = cases.filter(isOpenCdlCase);
-  const completedSyncedRows = cases.filter((item) => !isOpenCdlCase(item));
-  const atCdl = openCases.filter(isAtCdlCase);
-  const overdue = currentOverdue.rows;
-  const needsReview = openCases.filter(hasCdlQualityIssues);
-  const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isResolvedOverdueCase(item, currentOverdue));
   const today = clinicDayKey(new Date());
-  const dueToday = openCases.filter((item) => clinicDayKey(item.record.requestedReturnDate) === today);
-  const receivedToday = cases.filter((item) => clinicDayKey(item.record.receivedFromCdlAt) === today);
-  const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
+  const {
+    openCases,
+    completedSyncedRows,
+    atCdl,
+    needsReview,
+    attention,
+    dueToday,
+    receivedToday,
+    recent
+  } = useMemo(() => {
+    const open: CDLCaseSyncEnvelope[] = [];
+    const completed: CDLCaseSyncEnvelope[] = [];
+    const atCdlList: CDLCaseSyncEnvelope[] = [];
+    const reviewList: CDLCaseSyncEnvelope[] = [];
+    const attentionList: CDLCaseSyncEnvelope[] = [];
+    const dueTodayList: CDLCaseSyncEnvelope[] = [];
+    const receivedTodayList: CDLCaseSyncEnvelope[] = [];
+    for (const item of cases) {
+      if (clinicDayKey(item.record.receivedFromCdlAt) === today) {
+        receivedTodayList.push(item);
+      }
+      if (isOpenCdlCase(item)) {
+        open.push(item);
+        if (isAtCdlCase(item)) atCdlList.push(item);
+        const hasReview = hasCdlQualityIssues(item);
+        if (hasReview) reviewList.push(item);
+        if (hasReview || isResolvedOverdueCase(item, currentOverdue)) attentionList.push(item);
+        if (clinicDayKey(item.record.requestedReturnDate) === today) dueTodayList.push(item);
+      } else {
+        completed.push(item);
+      }
+    }
+    const recentList = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
+    return {
+      openCases: open,
+      completedSyncedRows: completed,
+      atCdl: atCdlList,
+      needsReview: reviewList,
+      attention: attentionList,
+      dueToday: dueTodayList,
+      receivedToday: receivedTodayList,
+      recent: recentList
+    };
+  }, [cases, currentOverdue, today]);
+  const overdue = currentOverdue.rows;
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const overdueHeadlineCount = currentOverdue.headlineCount;
   const overdueUsesExactIds = currentOverdue.mode === "iphone_exact";
@@ -342,9 +383,10 @@ export function DashboardPage({
   const focusedQueue = focusQueues[selectedFocus] ?? overdue;
   const focusedQueueUsesCountOnlySnapshot = selectedFocus === "overdue" && overdueUsesCountOnlySnapshot;
   const focusedQueueCount = selectedFocus === "overdue" ? overdueHeadlineCount : focusedQueue.length;
-  const focusedQueueItems = focusedQueueUsesCountOnlySnapshot
-    ? []
-    : [...focusedQueue].sort(sortByDueThenUpdated).slice(0, 4);
+  const focusedQueueItems = useMemo(
+    () => (focusedQueueUsesCountOnlySnapshot ? [] : [...focusedQueue].sort(sortByDueThenUpdated).slice(0, 4)),
+    [focusedQueue, focusedQueueUsesCountOnlySnapshot]
+  );
   const focusedQueueTone: "default" | "good" | "warn" | "danger" =
     selectedFocus === "attention" || selectedFocus === "overdue" || selectedFocus === "review" ? (focusedQueueCount ? "danger" : "good") :
     selectedFocus === "due-today" || selectedFocus === "at-cdl" ? (focusedQueueCount ? "warn" : "default") :

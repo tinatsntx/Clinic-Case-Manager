@@ -1,6 +1,7 @@
 import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot } from "../types";
 import { isAwaitingCdlReturn, isOverdueAtCdl } from "./cdlCaseMetrics";
-import type { CdlTurnaroundRuleSettings } from "./cdlTurnaroundPolicy";
+import { buildTurnaroundEvaluationContext, type CdlTurnaroundRuleSettings } from "./cdlTurnaroundPolicy";
+import { clinicDayKey } from "./clinicTime";
 
 export type CurrentOverdueSourceMode = "iphone_exact" | "iphone_count_only" | "web_estimate";
 
@@ -12,6 +13,7 @@ export interface CurrentOverdueResolution {
   availableCaseStableIds: ReadonlySet<string> | null;
   rows: CDLCaseSyncEnvelope[];
   webEstimateRows: CDLCaseSyncEnvelope[];
+  webEstimateRowIds?: ReadonlySet<string>;
   missingCaseStableIds: string[];
   missingCount: number;
   noLongerOpenCaseStableIds: string[];
@@ -32,7 +34,12 @@ export function resolveCurrentOverdueCases(
   turnaroundSettings: CdlTurnaroundRuleSettings,
   now: Date = new Date()
 ): CurrentOverdueResolution {
-  const webEstimateRows = cases.filter((item) => isOverdueAtCdl(item, now, turnaroundSettings, cases));
+  const evaluationContext = buildTurnaroundEvaluationContext(cases, turnaroundSettings);
+  const nowDayKey = clinicDayKey(now);
+  const webEstimateRows = cases.filter((item) =>
+    isOverdueAtCdl(item, now, turnaroundSettings, cases, evaluationContext, nowDayKey)
+  );
+  const webEstimateRowIds = new Set(webEstimateRows.map((item) => normalizedStableId(item.sync.stableId)));
   const phoneCount = iphoneDashboardSnapshot?.counts.overdueCases ?? null;
 
   if (iphoneDashboardSnapshot?.schemaVersion === 2) {
@@ -57,6 +64,7 @@ export function resolveCurrentOverdueCases(
       availableCaseStableIds,
       rows,
       webEstimateRows,
+      webEstimateRowIds,
       missingCaseStableIds,
       missingCount: missingCaseStableIds.length,
       noLongerOpenCaseStableIds,
@@ -77,6 +85,7 @@ export function resolveCurrentOverdueCases(
       availableCaseStableIds: null,
       rows: webEstimateRows,
       webEstimateRows,
+      webEstimateRowIds,
       missingCaseStableIds: [],
       missingCount: 0,
       noLongerOpenCaseStableIds: [],
@@ -96,6 +105,7 @@ export function resolveCurrentOverdueCases(
     availableCaseStableIds: null,
     rows: webEstimateRows,
     webEstimateRows,
+    webEstimateRowIds,
     missingCaseStableIds: [],
     missingCount: 0,
     noLongerOpenCaseStableIds: [],
@@ -111,6 +121,9 @@ export function isResolvedOverdueCase(item: CDLCaseSyncEnvelope, resolution: Cur
   const stableId = normalizedStableId(item.sync.stableId);
   if (resolution.mode === "iphone_exact") {
     return resolution.availableCaseStableIds?.has(stableId) === true;
+  }
+  if (resolution.webEstimateRowIds) {
+    return resolution.webEstimateRowIds.has(stableId);
   }
   return resolution.webEstimateRows.some((candidate) => normalizedStableId(candidate.sync.stableId) === stableId);
 }

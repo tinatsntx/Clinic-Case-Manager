@@ -2,4 +2,4 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: none | model: none | task: none active. Last: Codex (gpt-6.2-astra) completed WEB-18 reload replay revision matching locally in cd2ae083. All 1,321 web tests, typecheck and build passed. | UTC: 2026-11-30T20:16:04Z | state: open
+Writer: none | model: none | task: none active. Last: Antigravity (Gemini 4 Neon) committed Web performance wave locally in ccm-lanes/web on 9fb617e0. All 80 web test suites (1,347+ tests) and tsc -b + vite build passed. Shared file touched: web/src/App.tsx (record in shared-files.md before integration push). | UTC: 2026-12-03T19:30:30Z | state: open

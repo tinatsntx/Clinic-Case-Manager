@@ -246,6 +246,52 @@ export function averageTurnaroundForCaseType(
   };
 }
 
+export interface TurnaroundEvaluationContext {
+  sanitizedSettings: CdlTurnaroundRuleSettings;
+  effectiveWorkdaysByCaseTypeKey: ReadonlyMap<string, number>;
+}
+
+export function buildTurnaroundEvaluationContext(
+  cases: CDLCaseSyncEnvelope[],
+  settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings()
+): TurnaroundEvaluationContext {
+  const sanitizedSettings = sanitizeCdlTurnaroundRuleSettings(settings);
+  const sumsByKey = new Map<string, { sum: number; count: number }>();
+
+  for (const item of cases) {
+    if (item.sync.deletedAt !== null) continue;
+    const observed = observedTurnaroundForCase(item);
+    if (observed === null) continue;
+    const key = normalizedCaseTypeKey(turnaroundCaseTypeForRecord(item.record));
+    const bucket = sumsByKey.get(key);
+    if (bucket) {
+      bucket.sum += observed;
+      bucket.count += 1;
+    } else {
+      sumsByKey.set(key, { sum: observed, count: 1 });
+    }
+  }
+
+  const effectiveWorkdaysByCaseTypeKey = new Map<string, number>();
+  for (const [key, bucket] of sumsByKey) {
+    const configured = configuredOverride(key, sanitizedSettings) ?? sanitizedSettings.defaultWorkdays;
+    const averageCeiling = Math.ceil(bucket.sum / bucket.count);
+    effectiveWorkdaysByCaseTypeKey.set(key, Math.max(configured, averageCeiling));
+  }
+
+  return { sanitizedSettings, effectiveWorkdaysByCaseTypeKey };
+}
+
+export function effectiveTurnaroundWorkdaysWithContext(
+  record: TurnaroundCaseRecord,
+  context: TurnaroundEvaluationContext
+): number {
+  const key = normalizedCaseTypeKey(turnaroundCaseTypeForRecord(record));
+  const cached = context.effectiveWorkdaysByCaseTypeKey.get(key);
+  if (cached !== undefined) return cached;
+  return configuredOverride(key, context.sanitizedSettings) ?? context.sanitizedSettings.defaultWorkdays;
+}
+
 export function effectiveTurnaroundWorkdaysForCase(
   record: TurnaroundCaseRecord,
   settings: CdlTurnaroundRuleSettings,

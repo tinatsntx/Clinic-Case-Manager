@@ -164,6 +164,25 @@ async function loadOptionalSyncList<T>(request: Promise<T[] | null>): Promise<T[
   }
 }
 
+function sameCaseEnvelopeSnapshot(previous: CDLCaseSyncEnvelope[], next: CDLCaseSyncEnvelope[]): boolean {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i += 1) {
+    const a = previous[i];
+    const b = next[i];
+    if (
+      a.sync.stableId !== b.sync.stableId ||
+      a.sync.syncVersion !== b.sync.syncVersion ||
+      a.sync.updatedAt !== b.sync.updatedAt ||
+      a.sync.deletedAt !== b.sync.deletedAt ||
+      a.record.status !== b.record.status ||
+      a.record.needsReview !== b.record.needsReview
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function caseListSignature(items: CDLCaseSyncEnvelope[]): string {
   return items
     .map((item) => `${item.record.id}:${item.sync.syncVersion}:${item.sync.deletedAt ?? ""}`)
@@ -852,7 +871,9 @@ function ClinicAppContent({
       const previousSignature = caseListSignature(casesRef.current);
       const nextSignature = caseListSignature(caseResult);
       setHealth(healthResult);
-      setCases(caseResult);
+      if (!sameCaseEnvelopeSnapshot(casesRef.current, caseResult)) {
+        setCases(caseResult);
+      }
       setIphoneDashboardSnapshot(dashboardSnapshotResult);
       setDoctorContacts(doctorContactsResult);
       setStale(false);
@@ -895,18 +916,13 @@ function ClinicAppContent({
         setPendingFormUpdate(true);
       }
 
-      if (currentRoute.name === "patients") {
-        await loadPatientsForSyncView(caseResult);
-        if (superseded()) return "superseded";
-        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (superseded()) return "superseded";
-        setSyncTaskItems(taskItemsResult);
-      } else if (currentRoute.name === "tasks") {
-        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+      if (currentRoute.name === "patients" || currentRoute.name === "tasks") {
+        const [, taskItemsResult] = await Promise.all([
+          loadPatientsForSyncView(caseResult),
+          loadOptionalSyncList(apiClient.listTaskItems())
+        ]);
         if (superseded()) return "superseded";
         setSyncTaskItems(taskItemsResult);
-        await loadPatientsForSyncView(caseResult);
-        if (superseded()) return "superseded";
       } else if (currentRoute.name === "device-records") {
         const [, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(caseResult),
@@ -1228,24 +1244,14 @@ function ClinicAppContent({
           setSyncTaskItems(taskItemsResult);
           setSyncOperationalAssets(operationalAssetsResult);
         }
-      } else if (syncViewRouteName === "patients") {
-        await loadPatientsForSyncView();
-        if (cancelled || !ownsScope()) {
-          return;
-        }
-
-        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+      } else if (syncViewRouteName === "patients" || syncViewRouteName === "tasks") {
+        const [, taskItemsResult] = await Promise.all([
+          loadPatientsForSyncView(),
+          loadOptionalSyncList(apiClient.listTaskItems())
+        ]);
         if (!cancelled && ownsScope()) {
           setSyncTaskItems(taskItemsResult);
         }
-      } else if (syncViewRouteName === "tasks") {
-        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (cancelled || !ownsScope()) {
-          return;
-        }
-        setSyncTaskItems(taskItemsResult);
-
-        await loadPatientsForSyncView();
       }
     })();
     return () => {

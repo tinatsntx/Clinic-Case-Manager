@@ -7,6 +7,28 @@ type DisplayDateOptions = {
   dateTime?: Intl.DateTimeFormatOptions;
 };
 
+const displayDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDisplayDateFormatter(
+  locale: string | undefined,
+  timeZone: string,
+  formatOptions: Intl.DateTimeFormatOptions | undefined
+): Intl.DateTimeFormat {
+  const key = `${locale ?? ""}|${timeZone}|${formatOptions ? JSON.stringify(formatOptions) : ""}`;
+  let formatter = displayDateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      ...formatOptions,
+      timeZone
+    });
+    if (displayDateFormatters.size >= 64) {
+      displayDateFormatters.clear();
+    }
+    displayDateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatDisplayDate(value: string | null | undefined, options: DisplayDateOptions = {}): string {
   const fallback = options.fallback ?? "Not set";
   if (!value) {
@@ -19,10 +41,11 @@ export function formatDisplayDate(value: string | null | undefined, options: Dis
     return fallback;
   }
 
-  return new Intl.DateTimeFormat(options.locale, {
-    ...(dateOnly ? options.dateOnly : options.dateTime),
-    timeZone: dateOnly ? "UTC" : CLINIC_TIME_ZONE
-  }).format(date);
+  return getDisplayDateFormatter(
+    options.locale,
+    dateOnly ? "UTC" : CLINIC_TIME_ZONE,
+    dateOnly ? options.dateOnly : options.dateTime
+  ).format(date);
 }
 
 export function dueComparisonTime(value: string | null | undefined): number | null {

@@ -402,8 +402,8 @@ enum OperationalReportingService {
         let currentCDL = cdlRows.map { $0.asReportWorkItem(now: now) }
         let currentLab = labRows.filter { !$0.isArchived }.map { $0.asReportWorkItem(now: now) }
         var displayNameByDoctorKey: [String: String] = [:]
-        var cdlByDoctorKey: [String: [OperationalWorkItem]] = [:]
-        var labByDoctorKey: [String: [OperationalWorkItem]] = [:]
+        var cdlByDoctorKey: [String: [ReportWorkItem]] = [:]
+        var labByDoctorKey: [String: [ReportWorkItem]] = [:]
 
         for item in currentCDL {
             let doctorKey = normalizedDoctor(item.doctorName)

@@ -20,7 +20,7 @@ Each refusal returns a JSON object with the stable string in `error` before stor
 
 ## HTTP response transport
 
-Eligible successful JSON and text responses may use Brotli or gzip when requested with `Accept-Encoding`. Clients decode using `Content-Encoding` and receive the same response schema. Negotiable responses include `Vary: Accept-Encoding` even when the response uses identity encoding. Responses with a strong `ETag`, partial responses, and responses marked `no-transform` retain their original encoding. This compression negotiation does not apply to CaseProof routes.
+Successful JSON and text responses on the active and archived case lists, legacy case sync list, device case pull, clinic settings summary, and executive report may use Brotli or gzip when requested with `Accept-Encoding`. Clients decode using `Content-Encoding` and receive the same response schema. Negotiable responses include `Vary: Accept-Encoding` even when the response uses identity encoding. Responses with a strong `ETag`, partial responses, and responses marked `no-transform` retain their original encoding. This compression negotiation does not apply to CaseProof routes.
 
 `HEAD`, 204 and 304 responses have no body. See the [clinic settings contract](clinic-settings-sync-contract.md#reads-and-writes) for single-section conditional reads.
 

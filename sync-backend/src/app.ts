@@ -258,6 +258,14 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
 const COMPRESSION_MIN_BYTES = 1024;
+const compressibleClinicRoutes = new Set([
+  "GET /v1/cdl-cases",
+  "GET /v1/archived-cdl-cases",
+  "GET /v1/sync/cdl-cases",
+  "POST /v1/sync/cdl-cases/pull",
+  "GET /v1/settings/clinic",
+  "GET /v1/reports/executive"
+]);
 
 function parseAcceptedEncoding(header: string | string[] | undefined): "br" | "gzip" | null {
   if (!header) return null;
@@ -584,9 +592,9 @@ export function buildApp({
     exposedHeaders: [requestIdHeader]
   });
   app.addHook("onSend", async (request, reply, payload) => {
-    if (request.method === "HEAD" || reply.statusCode < 200 || reply.statusCode >= 300) return payload;
+    if (!compressibleClinicRoutes.has(request.method + " " + request.routeOptions.url)) return payload;
+    if (reply.statusCode < 200 || reply.statusCode >= 300) return payload;
     if (reply.statusCode === 204 || reply.statusCode === 206 || reply.getHeader("content-encoding")) return payload;
-    if (request.routeOptions.url?.startsWith("/v1/caseproof/")) return payload;
     const etag = reply.getHeader("etag");
     if (etag && !String(etag).startsWith("W/")) return payload;
     const cacheControl = String(reply.getHeader("cache-control") ?? "").toLowerCase();

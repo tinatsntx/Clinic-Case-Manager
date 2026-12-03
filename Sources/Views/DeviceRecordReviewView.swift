@@ -111,16 +111,18 @@ struct DeviceRecordReviewSnapshot {
             fetch: { try context.fetch(FetchDescriptor<OperationalAsset>()) },
             label: \.name
         )
-        var contactCount = 0
-        if store.loadClinicState().hasContactAuthority {
-            let descriptor = FetchDescriptor<DoctorContact>(
-                predicate: #Predicate<DoctorContact> { contact in
-                    contact.isPendingClinicRemoval || contact.clinicReviewReason != nil
-                }
-            )
-            contactCount = try context.fetchCount(descriptor)
-        }
+        let contactCount = store.loadClinicState().hasContactAuthority
+            ? try countContactsNeedingReview(in: context)
+            : 0
         return .init(items: patients + tasks + assets, contactCount: contactCount)
+    }
+
+    @MainActor
+    static func countContactsNeedingReview(in context: ModelContext) throws -> Int {
+        let descriptor = FetchDescriptor<DoctorContact>(
+            predicate: #Predicate<DoctorContact> { $0.clinicReviewReason != nil }
+        )
+        return try context.fetchCount(descriptor)
     }
 }
 

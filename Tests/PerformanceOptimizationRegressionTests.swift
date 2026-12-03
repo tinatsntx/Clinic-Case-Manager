@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -10,6 +11,14 @@ final class PerformanceOptimizationRegressionTests: XCTestCase {
         // 2027-01-01 is Friday (observed Jan 1); 2022-01-01 is Saturday (observed Dec 31, 2021).
         let dec31_2021 = calendar.date(from: DateComponents(year: 2021, month: 12, day: 31, hour: 10))!
         XCTAssertFalse(BusinessDayCalendar.isBusinessDay(dec31_2021, calendar: calendar))
+
+        let dec30_2021 = calendar.date(from: DateComponents(year: 2021, month: 12, day: 30, hour: 9))!
+        let jan1_2022 = calendar.date(from: DateComponents(year: 2022, month: 1, day: 1, hour: 15))!
+        XCTAssertEqual(
+            LabTimingBreakService.scheduledLunchBreakDurationSeconds(from: dec30_2021, to: jan1_2022, calendar: calendar),
+            1800,
+            accuracy: 0.01
+        )
 
         let monStart = calendar.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 9, minute: 0))!
         let monEnd = calendar.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 15, minute: 0))!
@@ -35,6 +44,36 @@ final class PerformanceOptimizationRegressionTests: XCTestCase {
             55 * 60,
             accuracy: 0.01
         )
+    }
+
+    @MainActor
+    func testClinicContactReviewCountOnPersistedStore() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let schema = Schema([DoctorContact.self])
+        let configuration = ModelConfiguration(
+            schema: schema,
+            url: directory.appendingPathComponent("contacts.store"),
+            cloudKitDatabase: .none
+        )
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let context = container.mainContext
+        let reviewReasons: [String?] = [
+            nil,
+            DoctorContact.removedByClinicReason,
+            "Clinic contact removed. Local changes need review",
+            "Clinic field conflict"
+        ]
+        for reason in reviewReasons {
+            let contact = DoctorContact(name: "Synthetic doctor", emailTo: "doctor@example.test")
+            contact.clinicReviewReason = reason
+            context.insert(contact)
+        }
+        try context.save()
+
+        XCTAssertEqual(try DeviceRecordReviewSnapshot.countContactsNeedingReview(in: ModelContext(container)), 3)
     }
 
     func testCachedRegexHelpersMatchExpectedInputs() {

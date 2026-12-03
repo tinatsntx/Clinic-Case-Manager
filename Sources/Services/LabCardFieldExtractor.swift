@@ -93,20 +93,8 @@ enum LabCardFieldExtractor {
             lines += recognized.map { $0.withSourceRegion(field) }
         }
 
-        let skipEnhancedPass: Bool = {
-            guard !lines.isEmpty else { return false }
-            if field == .patientName || field == .patientIdentifier {
-                if let labeled = extractEvidence(from: lines).first(where: { $0.field == field }),
-                   labeled.confidence >= 0.85 {
-                    return true
-                }
-                return false
-            }
-            return false
-        }()
-
-        if !skipEnhancedPass,
-           let enhanced = try? await OcrParser.recognizeStructuredText(
+        // A confident reading can still disagree with the enhanced image.
+        if let enhanced = try? await OcrParser.recognizeStructuredText(
             in: enhancedImage,
             regionOfInterest: config.region,
             customWords: config.customWords,

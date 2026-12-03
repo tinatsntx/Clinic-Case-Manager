@@ -366,22 +366,26 @@ final class CDLTurnaroundPolicyService: ObservableObject {
             if clinicRules == nil || displayNamesByKey[override.id] == nil { displayNamesByKey[override.id] = override.caseType }
         }
 
-        return displayNamesByKey.keys.sorted {
-            (displayNamesByKey[$0] ?? $0).localizedCaseInsensitiveCompare(displayNamesByKey[$1] ?? $1) == .orderedAscending
+        let sortedKeys = displayNamesByKey.keys.sorted { left, right in
+            let leftName = displayNamesByKey[left] ?? left
+            let rightName = displayNamesByKey[right] ?? right
+            return leftName.localizedCaseInsensitiveCompare(rightName) == .orderedAscending
         }
-        .map { key in
+        return sortedKeys.map { key -> CDLCaseTypeTurnaroundPolicySummary in
             let displayName = displayNamesByKey[key] ?? key
             let aggregate = aggregatesByKey[key]
             let average = aggregate?.average
             let configured = configuredWorkdays(forCaseType: displayName)
             let effective = average.map { max(configured, Int(ceil($0))) } ?? configured
+            let overrideWorkdayCount = overrideWorkdays(forCaseType: displayName)
+            let completedSampleCount = aggregate?.count ?? 0
             return CDLCaseTypeTurnaroundPolicySummary(
                 key: key,
                 displayName: displayName,
                 configuredWorkdays: configured,
-                overrideWorkdays: overrideWorkdays(forCaseType: displayName),
+                overrideWorkdays: overrideWorkdayCount,
                 averageCompletedWorkdays: average,
-                completedSampleCount: aggregate?.sampleCount ?? 0,
+                completedSampleCount: completedSampleCount,
                 effectiveWorkdays: effective
             )
         }

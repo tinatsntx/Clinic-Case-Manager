@@ -36,6 +36,10 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         let open = makeCase(caseType: "Crown", sent: makeDate(2026, 4, 6))
 
         XCTAssertEqual(policy.effectiveWorkdays(forCaseType: "Crown", comparisonRows: [completed, open]), 13)
+        let summary = policy.policySummaries(from: [completed, open]).first { $0.displayName == "Crown" }
+        XCTAssertEqual(summary?.completedSampleCount, 1)
+        XCTAssertEqual(summary?.averageCompletedWorkdays, 13)
+        XCTAssertEqual(summary?.effectiveWorkdays, 13)
         XCTAssertFalse(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 23), calendar: calendar, comparisonRows: [completed, open]))
         XCTAssertTrue(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: [completed, open]))
     }

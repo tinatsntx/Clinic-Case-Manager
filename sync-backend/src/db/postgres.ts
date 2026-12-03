@@ -720,12 +720,10 @@ function rowToStaffLink(row: Record<string, unknown>): StoredStaffLink {
 
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly connectionPool: QueryablePool;
-  private readonly ownsPool: boolean;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
   private archiveMaintenanceTimer?: ReturnType<typeof setInterval>;
 
-  constructor(databaseUrl: string, pool?: QueryablePool, options?: { ownsPool?: boolean }) {
-    this.ownsPool = options?.ownsPool ?? true;
+  constructor(databaseUrl: string, pool?: QueryablePool) {
     this.connectionPool = pool ?? createPostgresPool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
@@ -2505,8 +2503,6 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
 
   async close(): Promise<void> {
     clearInterval(this.archiveMaintenanceTimer);
-    if (this.ownsPool) {
-      await this.connectionPool.end();
-    }
+    await this.connectionPool.end();
   }
 }

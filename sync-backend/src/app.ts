@@ -1,6 +1,5 @@
 import { promisify } from "node:util";
 import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
-import type { Pool } from "pg";
 import cors from "@fastify/cors";
 import { isAuthenticationRejectionReason, StaffLinkAuthFailure } from "./auth/auth";
 import formBody from "@fastify/formbody";
@@ -357,10 +356,15 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   return workspaceStore;
 }
 
-function postgresImprovementStore(pool: Pool): ClosableImprovementStore {
+function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore {
+  const pool = createPostgresPool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
   const store = new PostgresImprovementStore(pool) as ClosableImprovementStore;
   store.close = async () => {
     store.stopMaintenance?.();
+    await pool.end();
   };
   return store;
 }
@@ -396,23 +400,11 @@ export function buildApp({
   if (config.improvementSystemEnabled && (!config.improvementHashSecret || config.improvementHashSecret.length < 32)) {
     throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when the improvement system is enabled.");
   }
-  let sharedPostgresPool: Pool | undefined;
-  const getSharedPostgresPool = (databaseUrl: string): Pool => {
-    if (!sharedPostgresPool) {
-      sharedPostgresPool = createPostgresPool({
-        connectionString: databaseUrl,
-        connectionTimeoutMillis: 5_000,
-        keepAlive: true,
-        ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-      });
-    }
-    return sharedPostgresPool;
-  };
   const caseStore: CaseStore =
     store ?? (config.caseProofSyntheticTesterHostEnabled
       ? new MemoryCaseStore()
       : config.databaseUrl
-        ? new PostgresCaseStore(config.databaseUrl, getSharedPostgresPool(config.databaseUrl), { ownsPool: false })
+        ? new PostgresCaseStore(config.databaseUrl)
         : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
     config.improvementSystemEnabled ||
@@ -454,7 +446,7 @@ export function buildApp({
   const resolvedImprovementStore =
     improvementStore ??
     (config.improvementSystemEnabled && config.databaseUrl
-      ? postgresImprovementStore(getSharedPostgresPool(config.databaseUrl))
+      ? postgresImprovementStore(config.databaseUrl)
       : undefined);
   const injectedSyntheticVisionObservationStore = caseProofSyntheticVision?.observationStore;
   const { observationStore: _ignoredObservationStore, ...syntheticVisionRouteOptions } =
@@ -781,7 +773,6 @@ export function buildApp({
       Promise.resolve().then(() => resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.()),
       Promise.resolve().then(() => resolvedSyntheticVisionObservationStore?.close?.()),
       Promise.resolve().then(() => resolvedImprovementStore?.close?.()),
-      Promise.resolve().then(() => sharedPostgresPool?.end()),
       Promise.resolve().then(() => readiness?.close())
     ]);
     if (closing.some((result) => result.status === "rejected")) {

@@ -29,6 +29,7 @@ function sendSection(reply: FastifyReply, settings: ClinicSettingsRecord, ifNone
   const etag = `"${settings.version}"`;
   reply
     .header("ETag", etag)
+    .header("Cache-Control", "private, no-cache")
     .header("Access-Control-Expose-Headers", `${requestIdHeader}, ETag`);
   if (matchesIfNoneMatch(ifNoneMatch, etag)) {
     return reply.code(304).send();

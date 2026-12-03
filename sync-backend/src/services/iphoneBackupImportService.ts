@@ -413,7 +413,7 @@ function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
     return null;
   }
   const warningKeys = new Set<string>();
-  const id = stringField(record, "id");
+  const id = stringField(record, "id")?.toLowerCase();
   const caseDate = requiredIsoDate(record, "date");
   const createdAt = requiredIsoDate(record, "createdAt");
   const updatedAt = requiredIsoDate(record, "updatedAt");

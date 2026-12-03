@@ -185,6 +185,17 @@ describe("Backend performance optimizations", () => {
       });
       expect(cached.statusCode).toBe(304);
       expect(cached.headers.etag).toBe(etag);
+      expect(cached.headers["cache-control"]).toBe(first.headers["cache-control"]);
+      expect(cached.headers["cache-control"]).toBe("private, no-cache");
+      expect(cached.body).toBe("");
+
+      const identity = await app.inject({
+        url: "/v1/cdl-cases",
+        headers: { "x-dev-user": "admin-1", "x-dev-role": "admin", "accept-encoding": "identity" }
+      });
+      expect(identity.statusCode).toBe(200);
+      expect(identity.headers["content-encoding"]).toBeUndefined();
+      expect(String(identity.headers.vary).toLowerCase()).toContain("accept-encoding");
 
       const gzipRes = await app.inject({
         method: "GET",
@@ -192,7 +203,7 @@ describe("Backend performance optimizations", () => {
         headers: {
           "x-dev-user": "admin-1",
           "x-dev-role": "admin",
-          "accept-encoding": "gzip"
+          "accept-encoding": "br;q=0.1, gzip;q=0.9"
         }
       });
       expect(gzipRes.statusCode).toBe(200);

@@ -4,13 +4,7 @@ import { failureMetadata, writeBoundedFailure, type FailureCode } from "../obser
 type PoolFailureLogger = (metadata: ReturnType<typeof failureMetadata>) => void;
 
 export function createPostgresPool(config: PoolConfig, logFailure?: PoolFailureLogger): Pool {
-  const pool = new Pool({
-    max: 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
-    keepAlive: true,
-    ...config
-  });
+  const pool = new Pool(config);
   function report(failureCode: FailureCode) {
     if (logFailure) {
       logFailure(failureMetadata(failureCode));

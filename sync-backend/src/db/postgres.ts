@@ -725,7 +725,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   private archiveMaintenanceTimer?: ReturnType<typeof setInterval>;
 
   constructor(databaseUrl: string, pool?: QueryablePool, options?: { ownsPool?: boolean }) {
-    this.ownsPool = options?.ownsPool ?? !pool;
+    this.ownsPool = options?.ownsPool ?? true;
     this.connectionPool = pool ?? createPostgresPool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
@@ -939,7 +939,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async getCasesByIds(stableIds: string[]): Promise<Map<string, CDLCaseSyncEnvelope>> {
-    const uniqueIds = [...new Set(stableIds)];
+    const uniqueIds = [...new Set(stableIds.map((id) => id.toLowerCase()))];
     const found = new Map<string, CDLCaseSyncEnvelope>();
     const chunkSize = 500;
     for (let offset = 0; offset < uniqueIds.length; offset += chunkSize) {

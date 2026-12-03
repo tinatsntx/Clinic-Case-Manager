@@ -11,8 +11,9 @@ enum Seed {
         guard UserDefaults.standard.bool(forKey: didSeedSampleDataKey) else { return false }
         guard !UserDefaults.standard.bool(forKey: seedBannerDismissedKey) else { return false }
         do {
-            let patients = try context.fetch(FetchDescriptor<Patient>())
-            return !patients.isEmpty
+            var descriptor = FetchDescriptor<Patient>()
+            descriptor.fetchLimit = 1
+            return try !context.fetch(descriptor).isEmpty
         } catch {
             return false
         }

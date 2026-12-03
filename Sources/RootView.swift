@@ -124,7 +124,9 @@ struct RootView: View {
             scheduleStartupMaintenanceIfNeeded()
             scheduleAutomaticBenchPauseRefresh(delay: 1.5)
             startForegroundWebSyncLoop(reason: "app_launch", initialDelay: 8)
-            FileProtection.apply()
+            Task.detached(priority: .utility) {
+                FileProtection.apply()
+            }
         }
         .overlay(alignment: .top) {
             if !lockIsActive, !showsFirstRunSetup, showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
@@ -138,7 +140,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
-                EarlierStoreFinder.sweepUnusedHistoryCopies()
+                Task.detached(priority: .utility) {
+                    EarlierStoreFinder.sweepUnusedHistoryCopies()
+                }
                 scheduleStartupMaintenanceIfNeeded(delay: 2)
                 scheduleAutomaticBenchPauseRefresh(delay: 1.5)
                 startForegroundWebSyncLoop(reason: "scene_active", initialDelay: 8)

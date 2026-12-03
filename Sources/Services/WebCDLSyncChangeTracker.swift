@@ -36,7 +36,7 @@ enum WebCDLSyncChangeTracker {
     @discardableResult
     static func recordUpsert(
         row: CDLCaseLog,
-        settings: WebCDLSyncConnectionSettings = WebCDLSyncConnectionSettings(),
+        settings: WebCDLSyncConnectionSettings = .shared,
         notificationCenter: NotificationCenter = .default,
         stateStoreFactory: StateStoreFactory = { backendIdentifier, accountIdentifier in
             WebCDLSyncStateStore(
@@ -84,7 +84,7 @@ enum WebCDLSyncChangeTracker {
     static func recordUpserts(
         rows: [CDLCaseLog],
         commitLocalChanges: () throws -> Void,
-        settings: WebCDLSyncConnectionSettings = WebCDLSyncConnectionSettings(),
+        settings: WebCDLSyncConnectionSettings = .shared,
         notificationCenter: NotificationCenter = .default,
         stateStoreFactory: StateStoreFactory = { backendIdentifier, accountIdentifier in
             WebCDLSyncStateStore(
@@ -149,7 +149,7 @@ enum WebCDLSyncChangeTracker {
     @discardableResult
     static func recordArchive(
         stableId: UUID,
-        settings: WebCDLSyncConnectionSettings = WebCDLSyncConnectionSettings(),
+        settings: WebCDLSyncConnectionSettings = .shared,
         notificationCenter: NotificationCenter = .default,
         stateStoreFactory: StateStoreFactory = { backendIdentifier, accountIdentifier in
             WebCDLSyncStateStore(

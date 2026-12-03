@@ -1,6 +1,7 @@
 import Foundation
 
 enum BusinessDayCalendar {
+    private static let cacheLock = NSLock()
     private static var holidayCache: [String: Set<Date>] = [:]
 
     static func isBusinessDay(_ date: Date, calendar: Calendar = .current) -> Bool {
@@ -9,8 +10,9 @@ enum BusinessDayCalendar {
         }
         let day = calendar.startOfDay(for: date)
         let year = calendar.component(.year, from: day)
-        let holidays = holidaysForRange(aroundYear: year, calendar: calendar)
-        return !holidays.contains(day)
+        return !holidays(in: year, calendar: calendar).contains(day)
+            && !holidays(in: year - 1, calendar: calendar).contains(day)
+            && !holidays(in: year + 1, calendar: calendar).contains(day)
     }
 
     // Counts elapsed business days after the start day through the end day.
@@ -72,13 +74,6 @@ enum BusinessDayCalendar {
         return nextBusinessDay(onOrAfter: cursor, calendar: calendar)
     }
 
-    private static func holidaysForRange(aroundYear year: Int, calendar: Calendar) -> Set<Date> {
-        let years = [year - 1, year, year + 1]
-        return years.reduce(into: Set<Date>()) { result, y in
-            result.formUnion(holidays(in: y, calendar: calendar))
-        }
-    }
-
     private static func holidaysBetween(
         startExclusive: Date,
         endInclusive: Date,
@@ -88,23 +83,42 @@ enum BusinessDayCalendar {
         let endYear = calendar.component(.year, from: endInclusive)
         guard startYear <= endYear else { return 0 }
 
+        if startYear == endYear {
+            var count = 0
+            for holiday in holidays(in: startYear, calendar: calendar) {
+                if holiday > startExclusive
+                    && holiday <= endInclusive
+                    && !calendar.isDateInWeekend(holiday) {
+                    count += 1
+                }
+            }
+            return count
+        }
+
         var dates = Set<Date>()
         for year in startYear...endYear {
             dates.formUnion(holidays(in: year, calendar: calendar))
         }
 
-        return dates.filter { holiday in
-            holiday > startExclusive
+        var count = 0
+        for holiday in dates {
+            if holiday > startExclusive
                 && holiday <= endInclusive
-                && !calendar.isDateInWeekend(holiday)
-        }.count
+                && !calendar.isDateInWeekend(holiday) {
+                count += 1
+            }
+        }
+        return count
     }
 
     private static func holidays(in year: Int, calendar: Calendar) -> Set<Date> {
         let cacheKey = "\(year)|\(calendar.identifier)|\(calendar.timeZone.identifier)"
+        cacheLock.lock()
         if let cached = holidayCache[cacheKey] {
+            cacheLock.unlock()
             return cached
         }
+        cacheLock.unlock()
         var dates = Set<Date>()
 
         func addObservedFixedHoliday(month: Int, day: Int) {
@@ -146,7 +160,9 @@ enum BusinessDayCalendar {
             dates.insert(calendar.startOfDay(for: observed))
         }
 
+        cacheLock.lock()
         holidayCache[cacheKey] = dates
+        cacheLock.unlock()
         return dates
     }
 

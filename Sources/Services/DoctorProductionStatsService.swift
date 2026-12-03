@@ -12,6 +12,7 @@ enum DoctorProductionStatsService {
     /// Shared with the import screen's redo detection so a case tagged at intake
     /// and a case classified at report time always use the same wording.
     static let reworkKeywordPattern = #"(?i)\b(?:redo|re[-\s]?do|redone|remake|re[-\s]?make|rework|re[-\s]?work)\b"#
+    private static let reworkKeywordRegex = try? NSRegularExpression(pattern: reworkKeywordPattern)
 
     private static let unknownPatientTokens: Set<String> = ["", "UNKNOWN", "UNKNOWN PATIENT", "N/A", "NA", "-", "--"]
 
@@ -89,7 +90,8 @@ enum DoctorProductionStatsService {
 
     static func containsReworkKeyword(_ value: String?) -> Bool {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        return value.range(of: reworkKeywordPattern, options: .regularExpression) != nil
+        let range = NSRange(location: 0, length: value.utf16.count)
+        return reworkKeywordRegex?.firstMatch(in: value, options: [], range: range) != nil
     }
 
     // MARK: - Aggregation

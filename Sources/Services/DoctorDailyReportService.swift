@@ -206,6 +206,52 @@ enum DoctorDailyReportService {
     private static var identityTokenCache: [String: [String]] = [:]
     private static var matchScoreCache: [String: Int] = [:]
 
+    struct BatchReportContext {
+        let turnaroundContext: CDLTurnaroundPolicyEvaluationContext
+        let casesByDoctorKey: [String: [CDLCaseLog]]
+        let labRowsByDoctorKey: [String: [LabWorkLog]]
+    }
+
+    static func makeBatchReportContext(
+        doctors: [DoctorContact],
+        cases: [CDLCaseLog],
+        labWorkLogs: [LabWorkLog],
+        isInactiveProvider: (String) -> Bool
+    ) -> BatchReportContext {
+        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
+        let doctorNames = doctors.map(\.name)
+        var routedKeyByProvider: [String: String?] = [:]
+        var casesByDoctorKey: [String: [CDLCaseLog]] = [:]
+
+        for row in cases {
+            guard !isInactiveProvider(row.provider) else { continue }
+            let routedKey: String?
+            if let cached = routedKeyByProvider[row.provider] {
+                routedKey = cached
+            } else {
+                let computed = routedDoctorIdentityKey(providerName: row.provider, doctorNames: doctorNames)
+                routedKeyByProvider[row.provider] = computed
+                routedKey = computed
+            }
+            if let routedKey {
+                casesByDoctorKey[routedKey, default: []].append(row)
+            }
+        }
+
+        var labRowsByDoctorKey: [String: [LabWorkLog]] = [:]
+        for row in labWorkLogs where !row.isArchived {
+            let key = doctorIdentityKey(row.doctorName)
+            guard !key.isEmpty else { continue }
+            labRowsByDoctorKey[key, default: []].append(row)
+        }
+
+        return BatchReportContext(
+            turnaroundContext: turnaroundContext,
+            casesByDoctorKey: casesByDoctorKey,
+            labRowsByDoctorKey: labRowsByDoctorKey
+        )
+    }
+
     static func buildSendableSnapshots(
         doctors: [DoctorContact],
         cases: [CDLCaseLog],
@@ -216,14 +262,28 @@ enum DoctorDailyReportService {
         isInactive: (DoctorContact) -> Bool,
         isInactiveProvider: (String) -> Bool
     ) -> [DoctorDailyReportSnapshot] {
-        let snapshots = doctors
-            .filter {
-                shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride,
-                           isInactive: isInactive)
-            }
+        let eligibleDoctors = doctors.filter {
+            shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride,
+                       isInactive: isInactive)
+        }
+        guard !eligibleDoctors.isEmpty else { return [] }
+        let batchContext = makeBatchReportContext(
+            doctors: doctors,
+            cases: cases,
+            labWorkLogs: labWorkLogs,
+            isInactiveProvider: isInactiveProvider
+        )
+        let snapshots = eligibleDoctors
             .map {
-                buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate,
-                              allDoctors: doctors, isInactiveProvider: isInactiveProvider)
+                buildSnapshot(
+                    doctor: $0,
+                    cases: cases,
+                    labWorkLogs: labWorkLogs,
+                    reportDate: reportDate,
+                    allDoctors: doctors,
+                    isInactiveProvider: isInactiveProvider,
+                    batchContext: batchContext
+                )
             }
             .filter(\.hasAnyCases)
         return dedupedSnapshots(snapshots)
@@ -328,18 +388,30 @@ enum DoctorDailyReportService {
         labWorkLogs: [LabWorkLog] = [],
         reportDate: Date,
         allDoctors: [DoctorContact] = [],
-        isInactiveProvider: (String) -> Bool
+        isInactiveProvider: (String) -> Bool,
+        batchContext: BatchReportContext? = nil
     ) -> DoctorDailyReportSnapshot {
         let timeZone = doctor.preferredTimeZoneValue
         let interval = dayInterval(for: reportDate, timeZone: timeZone)
         let asOf = interval.end.addingTimeInterval(-1)
         let comparisonDoctors = allDoctors.isEmpty ? [doctor] : allDoctors
 
-        let doctorCases = deduped(cases.filter {
-            caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors) &&
-                !isInactiveProvider($0.provider)
-        })
-        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
+        let doctorKey = doctorIdentityKey(doctor.name)
+        let doctorCases: [CDLCaseLog]
+        let turnaroundContext: CDLTurnaroundPolicyEvaluationContext
+        let candidateLabRows: [LabWorkLog]
+        if let batchContext {
+            doctorCases = deduped(batchContext.casesByDoctorKey[doctorKey] ?? [])
+            turnaroundContext = batchContext.turnaroundContext
+            candidateLabRows = batchContext.labRowsByDoctorKey[doctorKey] ?? []
+        } else {
+            doctorCases = deduped(cases.filter {
+                caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors) &&
+                    !isInactiveProvider($0.provider)
+            })
+            turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
+            candidateLabRows = labWorkLogs
+        }
 
         let wholeReceivedToday = doctorCases
             .filter { isInInterval($0.receivedFromCdlAt, interval: interval) }
@@ -381,7 +453,7 @@ enum DoctorDailyReportService {
         let labSection = OperationalReportingService.buildDoctorLabSection(
             doctorName: doctor.name,
             reportDate: reportDate,
-            labRows: labWorkLogs,
+            labRows: candidateLabRows,
             timeZone: timeZone
         )
 

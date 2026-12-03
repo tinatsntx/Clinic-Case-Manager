@@ -200,34 +200,43 @@ struct DoctorDailyReportDispatchView: View {
 
     private func buildModel() -> DoctorDailyReportDispatchModel {
         let activity = activityResolver
-        let allSnapshots = DoctorDailyReportService
-            .dedupedSnapshots(
-                doctors
-                    .filter { $0.dailyReportEnabled && !activity.isInactive($0) }
-                    .compactMap { doctor in
-                        let snapshot = DoctorDailyReportService.buildSnapshot(
-                            doctor: doctor,
-                            cases: rows,
-                            labWorkLogs: labRows,
-                            reportDate: reportDate,
-                            allDoctors: doctors,
-                            isInactiveProvider: activity.isInactive(providerName:)
-                        )
-                        return snapshot.hasAnyCases ? snapshot : nil
-                    }
-            )
-            .sorted { $0.doctor.name < $1.doctor.name }
-
-        let sendableSnapshots = DoctorDailyReportService.buildSendableSnapshots(
+        let enabledDoctors = doctors.filter { $0.dailyReportEnabled && !activity.isInactive($0) }
+        let batchContext = DoctorDailyReportService.makeBatchReportContext(
             doctors: doctors,
             cases: rows,
             labWorkLogs: labRows,
-            logs: logs,
-            reportDate: reportDate,
-            resendOverride: resendAnyway,
-            isInactive: activity.isInactive,
             isInactiveProvider: activity.isInactive(providerName:)
         )
+        let rawSnapshots: [DoctorDailyReportSnapshot] = enabledDoctors.compactMap { doctor in
+            let snapshot = DoctorDailyReportService.buildSnapshot(
+                doctor: doctor,
+                cases: rows,
+                labWorkLogs: labRows,
+                reportDate: reportDate,
+                allDoctors: doctors,
+                isInactiveProvider: activity.isInactive(providerName:),
+                batchContext: batchContext
+            )
+            return snapshot.hasAnyCases ? snapshot : nil
+        }
+
+        let allSnapshots = DoctorDailyReportService
+            .dedupedSnapshots(rawSnapshots)
+            .sorted { $0.doctor.name < $1.doctor.name }
+
+        let sendableSnapshots = DoctorDailyReportService
+            .dedupedSnapshots(
+                rawSnapshots.filter {
+                    !$0.toRecipients.isEmpty && (
+                        resendAnyway || !DoctorDailyReportService.alreadySent(
+                            doctor: $0.doctor,
+                            reportDate: reportDate,
+                            logs: logs
+                        )
+                    )
+                }
+            )
+            .sorted { $0.doctor.name < $1.doctor.name }
 
         let alreadySentDoctorIDs = Set(
             allSnapshots
@@ -711,18 +720,12 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        var storedData: [String: Data] = [:]
-        for item in items {
-            storedData[item.filename] = ImageStorageService.shared.readData(filename: item.filename)
-        }
         let photoItems = items
-        let photoData = storedData
         let leaveOutUnreadable = photoOptions.leaveOutUnreadable
         isPreparingPhotos = true
         photoBuildTask = Task { @MainActor in
             let outcome = await CasePhotoReportPDFService.buildInBackground(
                 items: photoItems,
-                storedData: photoData,
                 reportDate: report.reportDate,
                 leaveOutUnreadable: leaveOutUnreadable
             )
@@ -888,15 +891,9 @@ struct DoctorDailyReportDispatchView: View {
                 isPreparingPhotoPreview = false
                 return
             }
-            var storedData: [String: Data] = [:]
-            for item in items {
-                storedData[item.filename] = ImageStorageService.shared.readData(filename: item.filename)
-            }
-            let photoData = storedData
             photoBuildTask = Task { @MainActor in
                 let outcome = await CasePhotoReportPDFService.buildInBackground(
                     items: items,
-                    storedData: photoData,
                     reportDate: previewDate,
                     leaveOutUnreadable: true
                 )

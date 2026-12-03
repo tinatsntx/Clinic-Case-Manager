@@ -492,7 +492,17 @@ final class ImprovementEventOutbox {
             // Recorded while signed out under this build: distinguishes it from a legacy (pre-stamping) event.
             noIdentityIDs.insert(event.eventId)
         }
-        guard isWithinBoundsLocked() else {
+        guard state.events.count <= eventCountLimit else {
+            state = previousState
+            stamps = previousStamps
+            noIdentityIDs = previousNoIdentityIDs
+            state.droppedEventCount = Self.saturatingIncrement(state.droppedEventCount)
+            pausedForStorage = true
+            return false
+        }
+        let representation = persistedRepresentationLocked()
+        guard let encodedData = try? encoder.encode(representation.state),
+              encodedData.count <= byteLimit else {
             state = previousState
             stamps = previousStamps
             noIdentityIDs = previousNoIdentityIDs
@@ -501,7 +511,7 @@ final class ImprovementEventOutbox {
             return false
         }
         do {
-            try persistLocked()
+            try persistEncodedLocked(encodedData, representation: representation)
             return true
         } catch {
             state = previousState
@@ -1393,6 +1403,15 @@ final class ImprovementEventOutbox {
 
     /// Never writes while the queue is unavailable, so an unreadable file is never replaced.
     private func persistLocked() throws {
+        let representation = persistedRepresentationLocked()
+        let data = try encoder.encode(representation.state)
+        try persistEncodedLocked(data, representation: representation)
+    }
+
+    private func persistEncodedLocked(
+        _ data: Data,
+        representation: (state: PersistedState, liveStamps: [UUID: String], liveNoIdentityIDs: Set<UUID>)
+    ) throws {
         guard storageAvailable, let fileURL else { return }
         let directoryURL = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -1400,10 +1419,9 @@ final class ImprovementEventOutbox {
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
             ofItemAtPath: directoryURL.path
         )
-        let representation = persistedRepresentationLocked()
-        let data = try encoder.encode(representation.state)
         let temporaryURL = directoryURL.appendingPathComponent(".\(fileURL.lastPathComponent).\(UUID().uuidString).tmp")
-        try data.write(to: temporaryURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // Writing to a unique temp file and swapping via replaceItemAt/moveItem is already atomic.
+        try data.write(to: temporaryURL, options: [.completeFileProtectionUntilFirstUserAuthentication])
         if FileManager.default.fileExists(atPath: fileURL.path) {
             _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporaryURL)
         } else {

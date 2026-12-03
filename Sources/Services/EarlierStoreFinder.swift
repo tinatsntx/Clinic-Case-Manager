@@ -146,12 +146,12 @@ enum EarlierStoreFinder {
     // A copy reserves its UUID before creating its directory and releases it after attempting deletion.
     nonisolated private static let ownedCopyNames = OSAllocatedUnfairLock(initialState: Set<String>())
 
-    static func sweepTemporaryCopies() {
+    nonisolated static func sweepTemporaryCopies() {
         sweepInspectionCopies()
         sweepUnusedHistoryCopies()
     }
 
-    static func sweepUnusedHistoryCopies() {
+    nonisolated static func sweepUnusedHistoryCopies() {
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(
             at: historyCopiesDirectory, includingPropertiesForKeys: nil
@@ -163,7 +163,7 @@ enum EarlierStoreFinder {
         }
     }
 
-    private static func sweepInspectionCopies() {
+    nonisolated private static func sweepInspectionCopies() {
         try? FileManager.default.removeItem(at: copiesDirectory)
     }
 

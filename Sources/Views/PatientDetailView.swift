@@ -15,34 +15,49 @@ struct PatientDetailView: View {
     @Query private var allCDLCases: [CDLCaseLog]
     @Query private var allLabWork: [LabWorkLog]
 
+    init(patient: Patient) {
+        self.patient = patient
+        let patientID: UUID? = patient.id
+        _allTasks = Query(
+            filter: #Predicate<TaskItem> { $0.patientID == patientID }
+        )
+        _allNotes = Query(
+            filter: #Predicate<CaseNote> { $0.patientID == patientID },
+            sort: [SortDescriptor(\CaseNote.createdAt, order: .reverse)]
+        )
+        _allAppts = Query(
+            filter: #Predicate<Appointment> { $0.patientID == patientID },
+            sort: [SortDescriptor(\Appointment.startsAt)]
+        )
+        _allCDLCases = Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)])
+        _allLabWork = Query(
+            filter: #Predicate<LabWorkLog> { !$0.isArchived },
+            sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]
+        )
+    }
+
     private var tasks: [TaskItem] {
         allTasks
-            .filter { $0.patientID == patient.id }
             .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
     }
 
     private var notes: [CaseNote] {
         allNotes
-            .filter { $0.patientID == patient.id }
-            .sorted { $0.createdAt > $1.createdAt }
     }
 
     private var appts: [Appointment] {
         allAppts
-            .filter { $0.patientID == patient.id }
-            .sorted { $0.startsAt < $1.startsAt }
     }
 
     private var cdlCases: [CDLCaseLog] {
-        allCDLCases
-            .filter { PatientCaseLinker.matches($0, patient: patient) }
-            .sorted { $0.date > $1.date }
+        let targetKey = PatientCaseLinker.identityKey(for: patient)
+        return allCDLCases
+            .filter { PatientCaseLinker.identityKey(for: $0) == targetKey }
     }
 
     private var labWork: [LabWorkLog] {
         allLabWork
-            .filter { !$0.isArchived && LabPatientLinkService.matches($0, patient: patient) }
-            .sorted { $0.receivedAt > $1.receivedAt }
+            .filter { LabPatientLinkService.matches($0, patient: patient) }
     }
 
     @State private var newNote: String = ""
@@ -53,16 +68,19 @@ struct PatientDetailView: View {
     @State private var detailAlertMessage: String?
 
     var body: some View {
+        let patientCDLCases = cdlCases
+        let patientLabWork = labWork
+        let patientTasks = tasks
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 header
 
                 GroupBox("Cases") {
-                    if cdlCases.isEmpty {
+                    if patientCDLCases.isEmpty {
                         Text("No linked cases.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(cdlCases.prefix(12)) { row in
+                        ForEach(patientCDLCases.prefix(12)) { row in
                             NavigationLink {
                                 CDLCaseDetailView(row: row)
                             } label: {
@@ -82,11 +100,11 @@ struct PatientDetailView: View {
                 }
 
             GroupBox("In-House Lab") {
-                if labWork.isEmpty {
+                if patientLabWork.isEmpty {
                     Text("No linked in-house lab work.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(labWork.prefix(12)) { row in
+                        ForEach(patientLabWork.prefix(12)) { row in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row.taskLabels.joined(separator: " / "))
                                     .bold()
@@ -113,11 +131,11 @@ struct PatientDetailView: View {
                 }
 
                 GroupBox("Tasks") {
-                    if tasks.isEmpty {
+                    if patientTasks.isEmpty {
                         Text("No tasks yet.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(tasks) { task in
+                        ForEach(patientTasks) { task in
                             TaskRow(task: task)
                                 .contextMenu {
                                     Button("Complete") {
@@ -181,7 +199,7 @@ struct PatientDetailView: View {
 
                 GroupBox("Appointments") {
                     ForEach(appts) { appt in
-                        AppointmentRow(appt: appt)
+                        AppointmentRow(appt: appt, patientName: patient.fullName)
                         Divider()
                     }
                     Button {

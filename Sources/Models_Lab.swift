@@ -313,18 +313,8 @@ enum LabTimingBreakService {
     ) -> Double {
         guard endedAt > startedAt else { return 0 }
 
-        var total: TimeInterval = 0
-        var day = calendar.startOfDay(for: startedAt)
-
-        for _ in 0..<maxScannedDays {
-            guard day < endedAt else { break }
-            guard BusinessDayCalendar.isBusinessDay(day, calendar: calendar) else {
-                guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day) else {
-                    break
-                }
-                day = nextDay
-                continue
-            }
+        func dayOverlap(for day: Date) -> TimeInterval {
+            guard BusinessDayCalendar.isBusinessDay(day, calendar: calendar) else { return 0 }
             guard let breakStart = calendar.date(
                 byAdding: .minute,
                 value: lunchStartMinutesAfterMidnight,
@@ -335,19 +325,41 @@ enum LabTimingBreakService {
                     value: lunchEndMinutesAfterMidnight,
                     to: day
                   ) else {
-                break
+                return 0
             }
-
             let overlapStart = max(startedAt, breakStart)
             let overlapEnd = min(endedAt, breakEnd)
-            if overlapEnd > overlapStart {
-                total += overlapEnd.timeIntervalSince(overlapStart)
-            }
+            return overlapEnd > overlapStart ? overlapEnd.timeIntervalSince(overlapStart) : 0
+        }
 
-            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day) else {
-                break
-            }
-            day = nextDay
+        let startDay = calendar.startOfDay(for: startedAt)
+        let rawEndDay = calendar.startOfDay(for: endedAt)
+        let effectiveEndDay: Date
+        if let maxDay = calendar.date(byAdding: .day, value: maxScannedDays - 1, to: startDay),
+           rawEndDay > maxDay {
+            effectiveEndDay = maxDay
+        } else {
+            effectiveEndDay = rawEndDay
+        }
+
+        if startDay == effectiveEndDay {
+            return dayOverlap(for: startDay)
+        }
+
+        var total: TimeInterval = dayOverlap(for: startDay)
+        if effectiveEndDay < endedAt {
+            total += dayOverlap(for: effectiveEndDay)
+        }
+
+        if let lastIntermediateDay = calendar.date(byAdding: .day, value: -1, to: effectiveEndDay),
+           lastIntermediateDay > startDay {
+            let fullIntermediateBusinessDays = BusinessDayCalendar.elapsedBusinessDays(
+                from: startDay,
+                to: lastIntermediateDay,
+                calendar: calendar
+            )
+            let fullBreakSeconds = TimeInterval((lunchEndMinutesAfterMidnight - lunchStartMinutesAfterMidnight) * 60)
+            total += TimeInterval(fullIntermediateBusinessDays) * fullBreakSeconds
         }
 
         return total

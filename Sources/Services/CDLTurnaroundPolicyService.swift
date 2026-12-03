@@ -318,7 +318,9 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard let requestedReturnDate else { return nil }
         let requestedDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
         let turnaroundCaseType = Self.turnaroundCaseType(product: product, caseType: caseType)
-        let effective = effectiveWorkdays(forCaseType: turnaroundCaseType, comparisonRows: comparisonRows)
+        let stats = completedTurnaroundStats(forCaseType: turnaroundCaseType, rows: comparisonRows)
+        let configured = configuredWorkdays(forCaseType: turnaroundCaseType)
+        let effective = stats.map { max(configured, Int(ceil($0.average))) } ?? configured
         let earliest = BusinessDayCalendar.addingBusinessDays(effective, to: sentToCdlAt, calendar: calendar)
         guard calendar.startOfDay(for: requestedDay) < calendar.startOfDay(for: earliest) else { return nil }
 
@@ -327,7 +329,6 @@ final class CDLTurnaroundPolicyService: ObservableObject {
             to: requestedDay,
             calendar: calendar
         )
-        let stats = completedTurnaroundStats(forCaseType: turnaroundCaseType, rows: comparisonRows)
         let label = Self.displayCaseType(turnaroundCaseType)
         let averageLine: String
         if let stats {
@@ -349,11 +350,17 @@ final class CDLTurnaroundPolicyService: ObservableObject {
 
     func policySummaries(from rows: [CDLCaseLog]) -> [CDLCaseTypeTurnaroundPolicySummary] {
         var displayNamesByKey: [String: String] = [:]
+        var aggregatesByKey: [String: CDLTurnaroundPolicyAggregate] = [:]
         for row in rows {
             let displayName = Self.turnaroundCaseType(for: row)
             let key = comparisonKey(displayName)
             guard !key.isEmpty else { continue }
             displayNamesByKey[key] = displayNamesByKey[key] ?? displayName
+            guard row.receivedFromCdlAt != nil || row.completedAt != nil,
+                  let turnaround = row.turnaroundDays else {
+                continue
+            }
+            aggregatesByKey[key, default: CDLTurnaroundPolicyAggregate()].add(turnaround)
         }
         for override in effectiveOverrides {
             if clinicRules == nil || displayNamesByKey[override.id] == nil { displayNamesByKey[override.id] = override.caseType }
@@ -364,15 +371,18 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         }
         .map { key in
             let displayName = displayNamesByKey[key] ?? key
-            let stats = completedTurnaroundStats(forCaseType: displayName, rows: rows)
+            let aggregate = aggregatesByKey[key]
+            let average = aggregate?.average
+            let configured = configuredWorkdays(forCaseType: displayName)
+            let effective = average.map { max(configured, Int(ceil($0))) } ?? configured
             return CDLCaseTypeTurnaroundPolicySummary(
                 key: key,
                 displayName: displayName,
-                configuredWorkdays: configuredWorkdays(forCaseType: displayName),
+                configuredWorkdays: configured,
                 overrideWorkdays: overrideWorkdays(forCaseType: displayName),
-                averageCompletedWorkdays: stats?.average,
-                completedSampleCount: stats?.sampleCount ?? 0,
-                effectiveWorkdays: effectiveWorkdays(forCaseType: displayName, comparisonRows: rows)
+                averageCompletedWorkdays: average,
+                completedSampleCount: aggregate?.sampleCount ?? 0,
+                effectiveWorkdays: effective
             )
         }
     }

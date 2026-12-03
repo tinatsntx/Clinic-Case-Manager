@@ -12,9 +12,11 @@ enum CDLDocumentIdentifierService {
     }
 
     private static let caseNumberPattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#
+    private static let caseNumberRegex = try? NSRegularExpression(pattern: caseNumberPattern)
+    private static let doctorNumberRegex = try? NSRegularExpression(pattern: #"(?i)\b(D[ \t]*[O0][ \t]*C\s*[0-9]{3,})(?![A-Z0-9])\b"#)
 
     static func doctorNumber(in text: String) -> String? {
-        let values = matches(in: text, pattern: #"(?i)\b(D[ \t]*[O0][ \t]*C\s*[0-9]{3,})(?![A-Z0-9])\b"#)
+        let values = matches(in: text, regex: doctorNumberRegex)
             .map { $0.replacingOccurrences(of: "D0C", with: "DOC") }
         return unique(Set(values))
     }
@@ -38,7 +40,7 @@ enum CDLDocumentIdentifierService {
 
     /// Every visible CN in one OCR block.
     static func caseNumbers(in text: String) -> Set<String> {
-        matches(in: normalizedDashes(text), pattern: caseNumberPattern)
+        matches(in: normalizedDashes(text), regex: caseNumberRegex)
     }
 
     static func caseNumber(ocrText: String, barcodes: [String]) -> String? {
@@ -103,8 +105,8 @@ enum CDLDocumentIdentifierService {
         return line + "\n\n" + notes
     }
 
-    private static func matches(in text: String, pattern: String) -> Set<String> {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+    private static func matches(in text: String, regex: NSRegularExpression?) -> Set<String> {
+        guard let regex else { return [] }
         let source = text as NSString
         return Set(regex.matches(in: text, range: NSRange(location: 0, length: source.length)).map {
             compact(source.substring(with: $0.range(at: 1)))
@@ -126,12 +128,35 @@ enum CDLDocumentIdentifierService {
         return number
     }
 
+    private static func isUnicodeDash(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func normalizedDashes(_ value: String) -> String {
-        value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
+        guard value.unicodeScalars.contains(where: isUnicodeDash) else {
+            return value
+        }
+        var result = String.UnicodeScalarView()
+        result.reserveCapacity(value.unicodeScalars.count)
+        let asciiHyphen = Unicode.Scalar(0x2D)!
+        for scalar in value.unicodeScalars {
+            result.append(isUnicodeDash(scalar) ? asciiHyphen : scalar)
+        }
+        return String(result)
     }
 
     private static func compact(_ value: String) -> String {
-        normalizedDashes(value).uppercased()
-            .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+        let dashed = normalizedDashes(value).uppercased()
+        var result = ""
+        result.reserveCapacity(dashed.count)
+        for char in dashed where !char.isWhitespace && !char.isNewline {
+            result.append(char)
+        }
+        return result
     }
 }

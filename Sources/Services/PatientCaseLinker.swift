@@ -10,6 +10,37 @@ enum PatientCaseLinker {
         let last4: String
     }
 
+    struct IdentityKey: Hashable {
+        let lastName: String
+        let firstInitial: String
+        let last4: String
+    }
+
+    static func identityKey(for row: CDLCaseLog) -> IdentityKey? {
+        guard let c = components(from: row) else { return nil }
+        return IdentityKey(
+            lastName: normalized(c.lastName),
+            firstInitial: normalized(c.firstInitial),
+            last4: normalizedDigits(c.last4)
+        )
+    }
+
+    static func identityKey(for patient: Patient) -> IdentityKey {
+        if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
+            return IdentityKey(
+                lastName: key.lastName,
+                firstInitial: key.firstInitial,
+                last4: normalizedDigits(key.last4)
+            )
+        }
+        let patientInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1))
+        return IdentityKey(
+            lastName: normalized(patient.lastName),
+            firstInitial: normalized(patientInitial),
+            last4: normalizedDigits(patient.last4)
+        )
+    }
+
     static func components(from row: CDLCaseLog) -> Components? {
         if let fromText = components(fromCaseText: row) {
             return fromText
@@ -24,20 +55,14 @@ enum PatientCaseLinker {
     }
 
     static func matches(_ row: CDLCaseLog, patient: Patient) -> Bool {
-        guard let c = components(from: row) else { return false }
-        if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
-            return key.lastName == normalized(c.lastName) && key.firstInitial == normalized(c.firstInitial)
-                && key.last4 == c.last4
-        }
-        let patientInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1))
-        return normalized(patient.lastName) == normalized(c.lastName)
-            && normalized(patientInitial) == normalized(c.firstInitial)
-            && normalizedDigits(patient.last4) == normalizedDigits(c.last4)
+        guard let rowKey = identityKey(for: row) else { return false }
+        return rowKey == identityKey(for: patient)
     }
 
     @discardableResult
     static func backfillPatientsFromCases(in context: ModelContext) -> Int {
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        var patientsByBucket = buildPatientBucketIndex(from: patients)
         guard let suppressed = try? suppressedIdentities(in: context) else { return 0 }
         var touched = 0
         var offset = 0
@@ -53,7 +78,13 @@ enum PatientCaseLinker {
             guard !rows.isEmpty else { break }
 
             for row in rows {
-                if linkPatient(for: row, in: context, patients: &patients, suppressed: suppressed) != nil {
+                if linkPatient(
+                    for: row,
+                    in: context,
+                    patients: &patients,
+                    patientsByBucket: &patientsByBucket,
+                    suppressed: suppressed
+                ) != nil {
                     touched += 1
                 }
             }
@@ -71,8 +102,16 @@ enum PatientCaseLinker {
     @discardableResult
     static func ensurePatientExists(for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext) -> Patient? {
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        var patientsByBucket = buildPatientBucketIndex(from: patients)
         guard let suppressed = try? suppressedIdentities(in: context) else { return nil }
-        return linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients, suppressed: suppressed)?.patient
+        return linkPatient(
+            for: row,
+            firstNameHint: firstNameHint,
+            in: context,
+            patients: &patients,
+            patientsByBucket: &patientsByBucket,
+            suppressed: suppressed
+        )?.patient
     }
 
     static func savePatientLink(
@@ -80,8 +119,16 @@ enum PatientCaseLinker {
         savePendingChanges: Bool = false, save: (ModelContext) throws -> Void
     ) throws {
         var patients = try context.fetch(FetchDescriptor<Patient>())
+        var patientsByBucket = buildPatientBucketIndex(from: patients)
         let suppressed = try suppressedIdentities(in: context)
-        let undo = linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients, suppressed: suppressed)?.undo
+        let undo = linkPatient(
+            for: row,
+            firstNameHint: firstNameHint,
+            in: context,
+            patients: &patients,
+            patientsByBucket: &patientsByBucket,
+            suppressed: suppressed
+        )?.undo
         guard savePendingChanges || undo != nil else { return }
         do {
             try save(context)
@@ -91,22 +138,49 @@ enum PatientCaseLinker {
         }
     }
 
+    private static func patientBucketKey(lastName: String, last4: String) -> String {
+        "\(normalized(lastName))|\(normalizedDigits(last4))"
+    }
+
+    private static func patientBucketKey(for patient: Patient) -> String {
+        if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
+            return patientBucketKey(lastName: key.lastName, last4: key.last4)
+        }
+        return patientBucketKey(lastName: patient.lastName, last4: patient.last4)
+    }
+
+    private static func buildPatientBucketIndex(from patients: [Patient]) -> [String: [Patient]] {
+        var index: [String: [Patient]] = [:]
+        index.reserveCapacity(patients.count)
+        for patient in patients {
+            index[patientBucketKey(for: patient), default: []].append(patient)
+        }
+        return index
+    }
+
     private static func linkPatient(
         for row: CDLCaseLog,
         firstNameHint: String? = nil,
         in context: ModelContext,
         patients: inout [Patient],
+        patientsByBucket: inout [String: [Patient]],
         suppressed: Set<String>
     ) -> (patient: Patient, undo: (() -> Void)?)? {
         guard let c = components(from: row), Patient.isValidLast4(c.last4) else { return nil }
 
-        let matches = patients.filter { patient in
+        let targetLastName = normalized(c.lastName)
+        let targetFirstInitial = normalized(c.firstInitial)
+        let targetLast4 = normalizedDigits(c.last4)
+        let bucketKey = "\(targetLastName)|\(targetLast4)"
+        let bucketCandidates = patientsByBucket[bucketKey] ?? []
+
+        let matches = bucketCandidates.filter { patient in
             if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
-                return key.lastName == normalized(c.lastName) && key.firstInitial == normalized(c.firstInitial)
+                return key.lastName == targetLastName && key.firstInitial == targetFirstInitial
                     && key.last4 == c.last4
             }
-            return normalized(patient.lastName) == normalized(c.lastName)
-                && normalizedDigits(patient.last4) == normalizedDigits(c.last4)
+            return normalized(patient.lastName) == targetLastName
+                && normalizedDigits(patient.last4) == targetLast4
         }
 
         if matches.count > 1 {
@@ -147,6 +221,7 @@ enum PatientCaseLinker {
         )
         context.insert(newPatient)
         patients.append(newPatient)
+        patientsByBucket[bucketKey, default: []].append(newPatient)
         return (newPatient, { context.delete(newPatient) })
     }
 
@@ -230,6 +305,12 @@ enum PatientCaseLinker {
     }
 
     private static func components(fromCaseText row: CDLCaseLog) -> Components? {
+        // Both case-text patterns require an opening parenthesis before "Last,".
+        let rxHasParen = row.rxInstructionsRaw?.contains("(") == true
+        let chartHasParen = row.chartingNotesRaw?.contains("(") == true
+        let notesHasParen = row.notes?.contains("(") == true
+        guard rxHasParen || chartHasParen || notesHasParen else { return nil }
+
         let text = [row.rxInstructionsRaw, row.chartingNotesRaw, row.notes]
             .compactMap { $0 }
             .joined(separator: "\n")

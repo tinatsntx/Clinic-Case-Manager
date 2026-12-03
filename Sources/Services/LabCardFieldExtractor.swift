@@ -42,17 +42,33 @@ enum LabCardFieldExtractor {
         // Template coordinates are meaningful only after a card was found.
         let templateFields: [LabCardField] = normalizedImage.metadata.rectangleDetected
             ? [.patientName, .patientIdentifier, .dentist, .category] : []
-        for field in templateFields {
-            if let fieldEvidence = await templateEvidence(
-                field: field,
-                image: normalizedImage.cardImage,
-                enhancedImage: normalizedImage.enhancedImage,
-                patients: patients,
-                knownDoctors: knownDoctors,
-                allowUnlabeledName: !evidence.contains { $0.field == .patientName }
-            ) {
-                evidence.append(fieldEvidence)
+        if !templateFields.isEmpty {
+            let allowUnlabeledName = !evidence.contains { $0.field == .patientName }
+            let configuredFields = templateFields.enumerated().map { (index, field) in
+                (index: index, field: field, config: ocrConfig(for: field, patients: patients, knownDoctors: knownDoctors))
             }
+            let templateResults = await withTaskGroup(of: (Int, LabCardFieldEvidence?).self) { group in
+                for entry in configuredFields {
+                    group.addTask {
+                        let item = await templateEvidence(
+                            field: entry.field,
+                            config: entry.config,
+                            image: normalizedImage.cardImage,
+                            enhancedImage: normalizedImage.enhancedImage,
+                            allowUnlabeledName: allowUnlabeledName
+                        )
+                        return (entry.index, item)
+                    }
+                }
+                var ordered: [(Int, LabCardFieldEvidence)] = []
+                for await (index, item) in group {
+                    if let item {
+                        ordered.append((index, item))
+                    }
+                }
+                return ordered.sorted { $0.0 < $1.0 }.map(\.1)
+            }
+            evidence += templateResults
         }
 
         return mergedEvidence(evidence)
@@ -60,13 +76,11 @@ enum LabCardFieldExtractor {
 
     private static func templateEvidence(
         field: LabCardField,
+        config: (region: CGRect, customWords: [String], usesLanguageCorrection: Bool, minimumTextHeight: Float),
         image: UIImage,
         enhancedImage: UIImage,
-        patients: [Patient],
-        knownDoctors: [String],
         allowUnlabeledName: Bool
     ) async -> LabCardFieldEvidence? {
-        let config = ocrConfig(for: field, patients: patients, knownDoctors: knownDoctors)
         var lines: [OCRLine] = []
 
         if let recognized = try? await OcrParser.recognizeStructuredText(
@@ -79,7 +93,20 @@ enum LabCardFieldExtractor {
             lines += recognized.map { $0.withSourceRegion(field) }
         }
 
-        if let enhanced = try? await OcrParser.recognizeStructuredText(
+        let skipEnhancedPass: Bool = {
+            guard !lines.isEmpty else { return false }
+            if field == .patientName || field == .patientIdentifier {
+                if let labeled = extractEvidence(from: lines).first(where: { $0.field == field }),
+                   labeled.confidence >= 0.85 {
+                    return true
+                }
+                return false
+            }
+            return false
+        }()
+
+        if !skipEnhancedPass,
+           let enhanced = try? await OcrParser.recognizeStructuredText(
             in: enhancedImage,
             regionOfInterest: config.region,
             customWords: config.customWords,

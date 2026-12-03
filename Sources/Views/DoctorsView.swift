@@ -57,27 +57,83 @@ struct DoctorsView: View {
     @State private var search: String = ""
     @State private var showInactive = false
 
-    private var doctorItems: [DoctorDirectoryItem] {
-        let caseNames = rows
-            .map { DoctorDailyReportService.doctorIdentityKey($0.provider) }
-            .filter { !$0.isEmpty }
-        let contactNames = doctorContacts
-            .map { DoctorDailyReportService.doctorIdentityKey($0.name) }
-            .filter { !$0.isEmpty }
+    private struct DoctorMetrics {
+        var totalCases = 0
+        var openCases = 0
+        var overdueCases = 0
+        var firstProviderName: String?
+    }
 
-        let allNames = Set(caseNames).union(contactNames)
+    private struct DoctorsSnapshot {
+        let doctors: [DoctorDirectoryItem]
+        let preferredContactByKey: [String: DoctorContact]
+        let metricsByKey: [String: DoctorMetrics]
+        let withOpenDoctorCount: Int
+        let totalOverdueCount: Int
+    }
 
-        return allNames.compactMap { normalizedName in
-            let contacts = contactsMatching(normalizedName: normalizedName)
-            let cases = casesMatching(normalizedName: normalizedName)
-            let displayName = preferredDisplayName(
-                normalizedName: normalizedName,
-                contacts: contacts,
-                cases: cases
-            )
+    private func buildDoctorsSnapshot() -> DoctorsSnapshot {
+        var preferredContactByKey: [String: DoctorContact] = [:]
+        var preferredScoreByKey: [String: (Int, Int, Double)] = [:]
+        for contact in doctorContacts {
+            let key = DoctorDailyReportService.doctorIdentityKey(contact.name)
+            guard !key.isEmpty else { continue }
+            let score = contactScore(contact)
+            if let existingScore = preferredScoreByKey[key] {
+                if score > existingScore {
+                    preferredScoreByKey[key] = score
+                    preferredContactByKey[key] = contact
+                }
+            } else {
+                preferredScoreByKey[key] = score
+                preferredContactByKey[key] = contact
+            }
+        }
 
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
+        var metricsByKey: [String: DoctorMetrics] = [:]
+        var totalOverdueCount = 0
+        for row in rows {
+            let isOverdue = turnaroundPolicy.isOverdueAtCDL(row, evaluationContext: evaluationContext)
+            if isOverdue {
+                totalOverdueCount += 1
+            }
+            let key = DoctorDailyReportService.doctorIdentityKey(row.provider)
+            guard !key.isEmpty else { continue }
+            var metrics = metricsByKey[key] ?? DoctorMetrics()
+            metrics.totalCases += 1
+            if row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" {
+                metrics.openCases += 1
+            }
+            if isOverdue {
+                metrics.overdueCases += 1
+            }
+            if metrics.firstProviderName == nil {
+                let trimmedProvider = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedProvider.isEmpty {
+                    metrics.firstProviderName = trimmedProvider
+                }
+            }
+            metricsByKey[key] = metrics
+        }
+
+        var allKeys = Set(metricsByKey.keys)
+        allKeys.formUnion(preferredContactByKey.keys)
+
+        var withOpenDoctorCount = 0
+        let doctors: [DoctorDirectoryItem] = allKeys.compactMap { normalizedName in
+            let displayName: String
+            if let contact = preferredContactByKey[normalizedName] {
+                displayName = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if let provider = metricsByKey[normalizedName]?.firstProviderName {
+                displayName = provider
+            } else {
+                displayName = normalizedName
+            }
             guard !displayName.isEmpty else { return nil }
-
+            if (metricsByKey[normalizedName]?.openCases ?? 0) > 0 {
+                withOpenDoctorCount += 1
+            }
             return DoctorDirectoryItem(
                 normalizedName: normalizedName,
                 displayName: displayName
@@ -86,9 +142,20 @@ struct DoctorsView: View {
         .sorted { lhs, rhs in
             lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
         }
+
+        return DoctorsSnapshot(
+            doctors: doctors,
+            preferredContactByKey: preferredContactByKey,
+            metricsByKey: metricsByKey,
+            withOpenDoctorCount: withOpenDoctorCount,
+            totalOverdueCount: totalOverdueCount
+        )
     }
 
-    private func filteredDoctors(in doctors: [DoctorDirectoryItem]) -> [DoctorDirectoryItem] {
+    private func filteredDoctors(
+        in doctors: [DoctorDirectoryItem],
+        preferredContactByKey: [String: DoctorContact]
+    ) -> [DoctorDirectoryItem] {
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return doctors }
 
@@ -97,7 +164,7 @@ struct DoctorsView: View {
                 return true
             }
 
-            if let contact = preferredContact(for: item.normalizedName) {
+            if let contact = preferredContactByKey[item.normalizedName] {
                 return contact.emailTo.localizedCaseInsensitiveContains(trimmed)
                     || (contact.emailCC ?? "").localizedCaseInsensitiveContains(trimmed)
                     || (contact.phone ?? "").localizedCaseInsensitiveContains(trimmed)
@@ -107,19 +174,17 @@ struct DoctorsView: View {
         }
     }
 
-    private var overdueCaseCount: Int {
-        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
-        return rows.filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }.count
-    }
-
     var body: some View {
-        let doctors = doctorItems
+        let snapshot = buildDoctorsSnapshot()
         let listing = DoctorDirectoryListing(
-            doctors: doctors,
+            doctors: snapshot.doctors,
             activity: doctorActivity.resolver(contacts: doctorContacts),
             showInactive: showInactive
         )
-        let filtered = filteredDoctors(in: listing.visibleDoctors)
+        let filtered = filteredDoctors(
+            in: listing.visibleDoctors,
+            preferredContactByKey: snapshot.preferredContactByKey
+        )
         List {
             Section {
                 TextField("Search doctors...", text: $search)
@@ -133,10 +198,10 @@ struct DoctorsView: View {
                     SummaryStatCard(title: "Doctors", value: listing.activeCount, tint: ClinicVAColor.primaryBlue)
                     SummaryStatCard(
                         title: "With Open",
-                        value: doctors.filter { openCaseCount(for: $0.normalizedName) > 0 }.count,
+                        value: snapshot.withOpenDoctorCount,
                         tint: ClinicVAColor.statusOutsourced
                     )
-                    SummaryStatCard(title: "Overdue", value: overdueCaseCount, tint: ClinicVAColor.statusLate)
+                    SummaryStatCard(title: "Overdue", value: snapshot.totalOverdueCount, tint: ClinicVAColor.statusLate)
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
@@ -153,7 +218,8 @@ struct DoctorsView: View {
                 Section("Doctors") {
                     ForEach(filtered) { doctor in
                         let isInactive = listing.inactiveKeys.contains(doctor.normalizedName)
-                        let contact = preferredContact(for: doctor.normalizedName)
+                        let contact = snapshot.preferredContactByKey[doctor.normalizedName]
+                        let metrics = snapshot.metricsByKey[doctor.normalizedName] ?? DoctorMetrics()
                         NavigationLink {
                             DoctorCasesView(doctor: doctor)
                         } label: {
@@ -183,9 +249,9 @@ struct DoctorsView: View {
                                 }
 
                                 HStack(spacing: 12) {
-                                    Text("\(caseCount(for: doctor.normalizedName)) total")
-                                    Text("\(openCaseCount(for: doctor.normalizedName)) open")
-                                    Text("\(overdueCaseCount(for: doctor.normalizedName)) overdue")
+                                    Text("\(metrics.totalCases) total")
+                                    Text("\(metrics.openCases) open")
+                                    Text("\(metrics.overdueCases) overdue")
                                 }
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -200,46 +266,6 @@ struct DoctorsView: View {
         .navigationTitle("Doctors")
     }
 
-    private func contactsMatching(normalizedName: String) -> [DoctorContact] {
-        doctorContacts.filter {
-            DoctorDailyReportService.doctorIdentityKey($0.name) == normalizedName
-        }
-    }
-
-    private func casesMatching(normalizedName: String) -> [CDLCaseLog] {
-        rows.filter {
-            DoctorDailyReportService.doctorIdentityKey($0.provider) == normalizedName
-        }
-    }
-
-    private func preferredContact(for normalizedName: String) -> DoctorContact? {
-        let matches = contactsMatching(normalizedName: normalizedName)
-        guard !matches.isEmpty else { return nil }
-
-        return matches.max { lhs, rhs in
-            contactScore(lhs) < contactScore(rhs)
-        }
-    }
-
-    private func preferredDisplayName(
-        normalizedName: String,
-        contacts: [DoctorContact],
-        cases: [CDLCaseLog]
-    ) -> String {
-        if let contact = contacts.max(by: { contactScore($0) < contactScore($1) }) {
-            return contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        if let provider = cases
-            .map(\.provider)
-            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-            .first(where: { !$0.isEmpty }) {
-            return provider
-        }
-
-        return normalizedName
-    }
-
     private func contactScore(_ contact: DoctorContact) -> (Int, Int, Double) {
         let hasEmail = contact.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 1
         let hasPhone = (contact.phone ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 1
@@ -248,23 +274,6 @@ struct DoctorsView: View {
             hasPhone,
             contact.updatedAt.timeIntervalSinceReferenceDate
         )
-    }
-
-    private func caseCount(for normalizedName: String) -> Int {
-        casesMatching(normalizedName: normalizedName).count
-    }
-
-    private func openCaseCount(for normalizedName: String) -> Int {
-        casesMatching(normalizedName: normalizedName)
-            .filter { $0.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" }
-            .count
-    }
-
-    private func overdueCaseCount(for normalizedName: String) -> Int {
-        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
-        return casesMatching(normalizedName: normalizedName)
-            .filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }
-            .count
     }
 }
 
@@ -292,59 +301,125 @@ private struct DoctorCasesView: View {
         }
     }
 
-    private var doctorCases: [CDLCaseLog] {
-        rows.filter {
+    private struct DoctorCasesSnapshot {
+        let totalCount: Int
+        let openCount: Int
+        let overdueIDs: Set<UUID>
+        let reviewIDs: Set<UUID>
+        let visibleCases: [CDLCaseLog]
+    }
+
+    private func buildDoctorCasesSnapshot() -> DoctorCasesSnapshot {
+        let currentCases = rows.filter {
             DoctorDailyReportService.doctorIdentityKey($0.provider) == doctor.normalizedName
         }
-    }
-
-    private func filteredCases(overdueIDs: Set<UUID>) -> [CDLCaseLog] {
-        doctorCases.filter { row in
-            let matchesSearch: Bool = {
-                let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return true }
-
-                let haystack = [
-                    DoctorDailyReportService.caseNumber(row),
-                    DoctorDailyReportService.patientInfo(row),
-                    patientSearchText(for: row),
-                    row.caseType,
-                    row.product ?? "",
-                    row.doctorNumber ?? "",
-                    row.notes ?? "",
-                    row.status
-                ].joined(separator: " ")
-
-                return haystack.localizedCaseInsensitiveContains(trimmed)
-            }()
-
-            return matchesSearch && matchesFilter(row, overdueIDs: overdueIDs)
-        }
-        .sorted { lhs, rhs in
-            sortRows(lhs, rhs)
-        }
-    }
-
-    private var openCount: Int {
-        doctorCases.filter { $0.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" }.count
-    }
-
-    private var overdueCaseIDs: Set<UUID> {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
-        return Set(
-            doctorCases
-                .filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }
-                .map(\.id)
+        var openCount = 0
+        var overdueIDs = Set<UUID>()
+        var reviewIDs = Set<UUID>()
+
+        for row in currentCases {
+            if row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" {
+                openCount += 1
+            }
+            if turnaroundPolicy.isOverdueAtCDL(row, evaluationContext: evaluationContext) {
+                overdueIDs.insert(row.id)
+            }
+            if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                reviewIDs.insert(row.id)
+            }
+        }
+
+        let trimmedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsPatientLookup = !trimmedSearch.isEmpty || selectedSortMode == .patientLastName
+        var patientsByKey: [PatientCaseLinker.IdentityKey: [Patient]] = [:]
+        if needsPatientLookup {
+            patientsByKey.reserveCapacity(patients.count)
+            for patient in patients {
+                patientsByKey[PatientCaseLinker.identityKey(for: patient), default: []].append(patient)
+            }
+        }
+
+        let filtered = currentCases.filter { row in
+            guard matchesFilter(row, overdueIDs: overdueIDs, reviewIDs: reviewIDs) else { return false }
+            guard !trimmedSearch.isEmpty else { return true }
+            let matchedPatients = PatientCaseLinker.identityKey(for: row).flatMap { patientsByKey[$0] } ?? []
+            let linkedPatientText = matchedPatients.map { patient in
+                [patient.fullName, patient.firstName, patient.lastName, patient.displayLabel].joined(separator: " ")
+            }.joined(separator: " ")
+            let haystack = [
+                DoctorDailyReportService.caseNumber(row),
+                DoctorDailyReportService.patientInfo(row),
+                linkedPatientText,
+                row.caseType,
+                row.product ?? "",
+                row.doctorNumber ?? "",
+                row.notes ?? "",
+                row.status
+            ].joined(separator: " ")
+            return haystack.localizedCaseInsensitiveContains(trimmedSearch)
+        }
+
+        let sorted: [CDLCaseLog]
+        switch selectedSortMode {
+        case .operational:
+            sorted = filtered.sorted { $0.date > $1.date }
+        case .patientLastName:
+            let keyed: [(row: CDLCaseLog, lastName: String, firstName: String)] = filtered.map { row in
+                let components = PatientCaseLinker.components(from: row)
+                let matchedPatient: Patient? = components.flatMap { c in
+                    let key = PatientCaseLinker.IdentityKey(
+                        lastName: c.lastName.uppercased().trimmingCharacters(in: .whitespacesAndNewlines),
+                        firstInitial: c.firstInitial.uppercased().trimmingCharacters(in: .whitespacesAndNewlines),
+                        last4: Patient.last4Input(c.last4)
+                    )
+                    return patientsByKey[key]?.first
+                }
+                let lastName: String
+                if let pLast = matchedPatient?.lastName.trimmingCharacters(in: .whitespacesAndNewlines), !pLast.isEmpty {
+                    lastName = pLast
+                } else if let cLast = components?.lastName.trimmingCharacters(in: .whitespacesAndNewlines), !cLast.isEmpty {
+                    lastName = cLast
+                } else {
+                    lastName = DoctorDailyReportService.patientInfo(row)
+                }
+                let firstName: String
+                if let pFirst = matchedPatient?.firstName.trimmingCharacters(in: .whitespacesAndNewlines), !pFirst.isEmpty {
+                    firstName = pFirst
+                } else if let cFirst = components?.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines), !cFirst.isEmpty {
+                    firstName = cFirst
+                } else {
+                    firstName = row.patientId
+                }
+                return (row, lastName, firstName)
+            }
+            sorted = keyed.sorted { lhs, rhs in
+                let lastNameOrder = lhs.lastName.localizedCaseInsensitiveCompare(rhs.lastName)
+                if lastNameOrder != .orderedSame {
+                    return lastNameOrder == .orderedAscending
+                }
+                let firstNameOrder = lhs.firstName.localizedCaseInsensitiveCompare(rhs.firstName)
+                if firstNameOrder != .orderedSame {
+                    return firstNameOrder == .orderedAscending
+                }
+                return lhs.row.date > rhs.row.date
+            }.map(\.row)
+        }
+
+        return DoctorCasesSnapshot(
+            totalCount: currentCases.count,
+            openCount: openCount,
+            overdueIDs: overdueIDs,
+            reviewIDs: reviewIDs,
+            visibleCases: sorted
         )
     }
 
-    private var reviewCount: Int {
-        doctorCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }.count
-    }
-
     var body: some View {
-        let overdueIDs = overdueCaseIDs
-        let visibleCases = filteredCases(overdueIDs: overdueIDs)
+        let snapshot = buildDoctorCasesSnapshot()
+        let overdueIDs = snapshot.overdueIDs
+        let reviewIDs = snapshot.reviewIDs
+        let visibleCases = snapshot.visibleCases
         List {
             Section("Doctor") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -411,12 +486,12 @@ private struct DoctorCasesView: View {
             Section("At a glance") {
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
-                        SummaryStatCard(title: "Total", value: doctorCases.count, tint: ClinicVAColor.primaryBlue)
-                        SummaryStatCard(title: "Open", value: openCount, tint: ClinicVAColor.statusOutsourced)
+                        SummaryStatCard(title: "Total", value: snapshot.totalCount, tint: ClinicVAColor.primaryBlue)
+                        SummaryStatCard(title: "Open", value: snapshot.openCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     HStack(spacing: 10) {
                         SummaryStatCard(title: "Overdue", value: overdueIDs.count, tint: ClinicVAColor.statusLate)
-                        SummaryStatCard(title: "Review", value: reviewCount, tint: ClinicVAColor.statusDueSoon)
+                        SummaryStatCard(title: "Review", value: reviewIDs.count, tint: ClinicVAColor.statusDueSoon)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -470,7 +545,7 @@ private struct DoctorCasesView: View {
                                     if overdueIDs.contains(row.id) {
                                         caseBadge("Overdue", tint: ClinicVAColor.statusLate)
                                     }
-                                    if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                                    if reviewIDs.contains(row.id) {
                                         caseBadge("Needs review", tint: ClinicVAColor.statusDueSoon)
                                     }
                                 }
@@ -494,7 +569,7 @@ private struct DoctorCasesView: View {
                 } label: {
                     Label("Reassign Cases", systemImage: "arrow.left.arrow.right")
                 }
-                .disabled(openCount == 0)
+                .disabled(snapshot.openCount == 0)
             }
         }
         .sheet(item: $reassignmentRequest) { request in
@@ -515,83 +590,8 @@ private struct DoctorCasesView: View {
         )
     }
 
-    private func patientSearchText(for row: CDLCaseLog) -> String {
-        let matches = patients.filter { PatientCaseLinker.matches(row, patient: $0) }
-        guard !matches.isEmpty else { return "" }
-
-        return matches.map { patient in
-            [
-                patient.fullName,
-                patient.firstName,
-                patient.lastName,
-                patient.displayLabel
-            ].joined(separator: " ")
-        }
-        .joined(separator: " ")
-    }
-
-    private func sortRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
-        switch selectedSortMode {
-        case .operational:
-            return lhs.date > rhs.date
-        case .patientLastName:
-            let leftLastName = patientSortLastName(for: lhs)
-            let rightLastName = patientSortLastName(for: rhs)
-            let lastNameOrder = leftLastName.localizedCaseInsensitiveCompare(rightLastName)
-            if lastNameOrder != .orderedSame {
-                return lastNameOrder == .orderedAscending
-            }
-
-            let leftFirstName = patientSortFirstName(for: lhs)
-            let rightFirstName = patientSortFirstName(for: rhs)
-            let firstNameOrder = leftFirstName.localizedCaseInsensitiveCompare(rightFirstName)
-            if firstNameOrder != .orderedSame {
-                return firstNameOrder == .orderedAscending
-            }
-
-            return lhs.date > rhs.date
-        }
-    }
-
-    private func patientSortLastName(for row: CDLCaseLog) -> String {
-        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
-            let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !lastName.isEmpty {
-                return lastName
-            }
-        }
-
-        if let components = PatientCaseLinker.components(from: row) {
-            let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !lastName.isEmpty {
-                return lastName
-            }
-        }
-
-        return DoctorDailyReportService.patientInfo(row)
-    }
-
-    private func patientSortFirstName(for row: CDLCaseLog) -> String {
-        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
-            let firstName = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !firstName.isEmpty {
-                return firstName
-            }
-        }
-
-        if let components = PatientCaseLinker.components(from: row) {
-            let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !firstInitial.isEmpty {
-                return firstInitial
-            }
-        }
-
-        return row.patientId
-    }
-
-    private func matchesFilter(_ row: CDLCaseLog, overdueIDs: Set<UUID>) -> Bool {
+    private func matchesFilter(_ row: CDLCaseLog, overdueIDs: Set<UUID>, reviewIDs: Set<UUID>) -> Bool {
         let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
 
         switch selectedFilter {
         case .all:
@@ -601,7 +601,7 @@ private struct DoctorCasesView: View {
         case .overdue:
             return overdueIDs.contains(row.id)
         case .review:
-            return needsReview
+            return reviewIDs.contains(row.id)
         case .completed:
             return status == "completed"
         }

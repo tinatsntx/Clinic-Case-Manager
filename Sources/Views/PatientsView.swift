@@ -26,8 +26,41 @@ struct PatientsView: View {
     @State private var removalSelection: [(Patient, DeviceRecordRemovalRevision)] = []
     @State private var showRemovalConfirmation = false
 
-    private var filtered: [Patient] {
-        patients.filter { patient in
+    private func buildPatientCounts() -> (
+        openCDLByKey: [PatientCaseLinker.IdentityKey: Int],
+        openTasksByPatientID: [UUID: Int]
+    ) {
+        var openCDLByKey: [PatientCaseLinker.IdentityKey: Int] = [:]
+        for row in cdlCases where row.status.lowercased() != "completed" {
+            if let key = PatientCaseLinker.identityKey(for: row) {
+                openCDLByKey[key, default: 0] += 1
+            }
+        }
+        var openTasksByPatientID: [UUID: Int] = [:]
+        for task in tasks where task.taskStatus != .completed && task.taskStatus != .canceled {
+            if let patientID = task.patientID {
+                openTasksByPatientID[patientID, default: 0] += 1
+            }
+        }
+        return (openCDLByKey, openTasksByPatientID)
+    }
+
+    var body: some View {
+        let counts = buildPatientCounts()
+        let openCDLByKey = counts.openCDLByKey
+        let openTasksByPatientID = counts.openTasksByPatientID
+        var highRiskCount = 0
+        var withOpenCDLCount = 0
+        var filtered: [Patient] = []
+        filtered.reserveCapacity(patients.count)
+        for patient in patients {
+            if patient.riskLevel == .high {
+                highRiskCount += 1
+            }
+            let cdlOpen = openCDLByKey[PatientCaseLinker.identityKey(for: patient)] ?? 0
+            if cdlOpen > 0 {
+                withOpenCDLCount += 1
+            }
             let matchesRisk: Bool = {
                 switch selectedRiskFilter {
                 case .all:
@@ -39,31 +72,23 @@ struct PatientsView: View {
                 case .low:
                     return patient.riskLevel == .low
                 case .openCDL:
-                    return openCDLCaseCount(for: patient) > 0
+                    return cdlOpen > 0
                 }
             }()
-
-            let matchesSearch: Bool = {
-                guard !search.isEmpty else { return true }
-                return patient.displayLabel.localizedCaseInsensitiveContains(search)
+            guard matchesRisk else { continue }
+            if !search.isEmpty {
+                let matchesSearch = patient.displayLabel.localizedCaseInsensitiveContains(search)
                     || patient.lastName.localizedCaseInsensitiveContains(search)
                     || patient.last4.localizedCaseInsensitiveContains(search)
-            }()
-
-            return matchesRisk && matchesSearch
+                guard matchesSearch else { continue }
+            }
+            filtered.append(patient)
         }
-    }
+        let filteredPatients = filtered
+        let currentHighRiskCount = highRiskCount
+        let currentWithOpenCDLCount = withOpenCDLCount
 
-    private var highRiskCount: Int {
-        patients.filter { $0.riskLevel == .high }.count
-    }
-
-    private var withOpenCDLCount: Int {
-        patients.filter { openCDLCaseCount(for: $0) > 0 }.count
-    }
-
-    var body: some View {
-        NavigationStack {
+        return NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
@@ -93,13 +118,13 @@ struct PatientsView: View {
                 Section("At a glance") {
                     HStack(spacing: 10) {
                         statCardButton(filter: .all, title: "Patients", value: patients.count, tint: ClinicVAColor.primaryBlue)
-                        statCardButton(filter: .high, title: "High Risk", value: highRiskCount, tint: ClinicVAColor.statusLate)
-                        statCardButton(filter: .openCDL, title: "Open CDL", value: withOpenCDLCount, tint: ClinicVAColor.statusOutsourced)
+                        statCardButton(filter: .high, title: "High Risk", value: currentHighRiskCount, tint: ClinicVAColor.statusLate)
+                        statCardButton(filter: .openCDL, title: "Open CDL", value: currentWithOpenCDLCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
 
-                if filtered.isEmpty {
+                if filteredPatients.isEmpty {
                     Section {
                         ContentUnavailableView(
                             patients.isEmpty ? "No patients yet" : "No matching patients",
@@ -109,7 +134,9 @@ struct PatientsView: View {
                     }
                 } else {
                     Section("Patients") {
-                        ForEach(filtered) { patient in
+                        ForEach(filteredPatients) { patient in
+                            let patientOpenTasks = openTasksByPatientID[patient.id] ?? 0
+                            let patientOpenCDL = openCDLByKey[PatientCaseLinker.identityKey(for: patient)] ?? 0
                             NavigationLink {
                                 PatientDetailView(patient: patient)
                             } label: {
@@ -129,8 +156,8 @@ struct PatientsView: View {
                                         .foregroundStyle(.secondary)
 
                                     HStack(spacing: 14) {
-                                        Text("Open Tasks: \(openTaskCount(for: patient))")
-                                        Text("CDL Open: \(openCDLCaseCount(for: patient))")
+                                        Text("Open Tasks: \(patientOpenTasks)")
+                                        Text("CDL Open: \(patientOpenCDL)")
                                     }
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -144,7 +171,7 @@ struct PatientsView: View {
                                 }
                             }
                         }
-                        .onDelete { offsets in confirmRemoval(offsets.map { filtered[$0] }) }
+                        .onDelete { offsets in confirmRemoval(offsets.map { filteredPatients[$0] }) }
                     }
                 }
             }

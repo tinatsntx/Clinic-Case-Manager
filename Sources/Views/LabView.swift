@@ -1389,8 +1389,8 @@ private struct TechnicianDashboardSection: View {
             if rows.isEmpty {
                 Text("No active lab timers.")
                     .foregroundStyle(.secondary)
-            } else {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+            } else if rows.contains(where: \.isTimerRunning) {
+                TimelineView(.periodic(from: .now, by: 15)) { context in
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(rows) { row in
                             TechnicianDashboardRow(
@@ -1405,6 +1405,20 @@ private struct TechnicianDashboardSection: View {
                     }
                     .padding(.vertical, 4)
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(rows) { row in
+                        TechnicianDashboardRow(
+                            row: row,
+                            now: .now,
+                            onStatusChange: onStatusChange
+                        )
+                        if row.id != rows.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -1670,13 +1684,20 @@ private struct LabWorkRowView: View {
             Text(workSummary)
                 .font(.caption)
 
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                if let timingSummary = timingSummary(referenceDate: context.date) {
-                    Text(timingSummary)
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+            if row.isTimerRunning {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    if let timingSummary = timingSummary(referenceDate: context.date) {
+                        Text(timingSummary)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            } else if let timingSummary = timingSummary(referenceDate: .now) {
+                Text(timingSummary)
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
 
             HStack(spacing: 10) {

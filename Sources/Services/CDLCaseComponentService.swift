@@ -148,17 +148,29 @@ enum CDLCaseComponentService {
         return true
     }
 
-    private static func record(fromStoredValue value: String) -> CDLPartialReturnRecord? {
-        guard let data = value.data(using: .utf8) else { return nil }
+    private static let codingLock = NSLock()
+    private static let iso8601Decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(CDLPartialReturnRecord.self, from: data)
+        return decoder
+    }()
+    private static let iso8601Encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    private static func record(fromStoredValue value: String) -> CDLPartialReturnRecord? {
+        guard let data = value.data(using: .utf8) else { return nil }
+        codingLock.lock()
+        defer { codingLock.unlock() }
+        return try? iso8601Decoder.decode(CDLPartialReturnRecord.self, from: data)
     }
 
     private static func storedValue(for record: CDLPartialReturnRecord) -> String? {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(record) else { return nil }
+        codingLock.lock()
+        defer { codingLock.unlock() }
+        guard let data = try? iso8601Encoder.encode(record) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 

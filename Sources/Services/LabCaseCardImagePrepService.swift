@@ -111,6 +111,8 @@ enum LabCaseCardImagePrepService {
         }
     }
 
+    private static let sharedCIContext = CIContext(options: nil)
+
     private static func enhancedReadableImage(from image: UIImage) -> UIImage? {
         guard let inputImage = CIImage(image: image) else { return nil }
 
@@ -124,9 +126,8 @@ enum LabCaseCardImagePrepService {
         sharpen.inputImage = colorControls.outputImage
         sharpen.sharpness = 0.55
 
-        let context = CIContext(options: nil)
         guard let outputImage = sharpen.outputImage,
-              let cgImage = context.createCGImage(outputImage, from: outputImage.extent) else {
+              let cgImage = sharedCIContext.createCGImage(outputImage, from: outputImage.extent) else {
             return nil
         }
         return UIImage(cgImage: cgImage, scale: image.scale, orientation: .up)

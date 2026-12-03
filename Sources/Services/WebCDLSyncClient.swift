@@ -180,13 +180,41 @@ struct WebCDLPendingReviewResolutionAcknowledgeRequest: Encodable, Equatable {
     var stableIds: [String]
 }
 
-final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient, URLSessionTaskDelegate {
-    private lazy var session: URLSession = {
+final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient {
+    static let shared = URLSessionWebCDLSyncHTTPClient()
+
+    private final class RedirectBlockerDelegate: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
+    private let sessionLock = NSLock()
+    private var _session: URLSession?
+
+    private var session: URLSession {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        if let existing = _session {
+            return existing
+        }
         let configuration = URLSessionConfiguration.default
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.waitsForConnectivity = true
-        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }()
+        let created = URLSession(configuration: configuration, delegate: RedirectBlockerDelegate(), delegateQueue: nil)
+        _session = created
+        return created
+    }
+
+    deinit {
+        _session?.finishTasksAndInvalidate()
+    }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await session.data(for: request)
@@ -194,16 +222,6 @@ final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient, URLS
             throw WebCDLSyncError.invalidResponse
         }
         return (data, httpResponse)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }
 
@@ -219,7 +237,7 @@ struct WebCDLSyncClient {
     init(
         baseURLString: String = Self.defaultBackendURLString,
         allowTestHosts: Bool = false,
-        httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient(),
+        httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient.shared,
         recordFailure: @escaping (WebCDLSyncSupportReference?) -> Void = { _ in },
         authTokenProvider: @escaping () async throws -> String?
     ) throws {

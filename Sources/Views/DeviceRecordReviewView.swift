@@ -77,10 +77,18 @@ struct DeviceRecordReviewSnapshot {
         let state = try store.deviceRecordStore.load()
 
         func heldRecords<Record: WebCDLDeviceRecordLocal>(
-            _ records: [Record], type: WebCDLDeviceRecordType, label: (Record) -> String
-        ) -> [Item] {
-            records.compactMap { record -> Item? in
-                guard let entry = state[type, record.id.uuidString],
+            type: WebCDLDeviceRecordType,
+            fetch: () throws -> [Record],
+            label: (Record) -> String
+        ) throws -> [Item] {
+            let entries = state.entries(for: type)
+            let hasHeld = entries.values.contains { entry in
+                (entry.needsReview != nil || entry.invalidPushFields != nil)
+                    && entry.localDeletionBaseSyncVersion == nil
+            }
+            guard hasHeld else { return [] }
+            return try fetch().compactMap { record -> Item? in
+                guard let entry = entries[record.id.uuidString.lowercased()],
                       entry.needsReview != nil || entry.invalidPushFields != nil,
                       entry.localDeletionBaseSyncVersion == nil else { return nil }
                 return Item(stableID: record.id, type: type, entry: entry, phoneRecordLabel: label(record))
@@ -88,14 +96,29 @@ struct DeviceRecordReviewSnapshot {
             .sorted { $0.id < $1.id }
         }
 
-        let patients = try heldRecords(context.fetch(FetchDescriptor<Patient>()), type: .patient, label: \.displayLabel)
-        let tasks = try heldRecords(context.fetch(FetchDescriptor<TaskItem>()), type: .taskItem, label: \.title)
-        let assets = try heldRecords(context.fetch(FetchDescriptor<OperationalAsset>()), type: .operationalAsset, label: \.name)
+        let patients = try heldRecords(
+            type: .patient,
+            fetch: { try context.fetch(FetchDescriptor<Patient>()) },
+            label: \.displayLabel
+        )
+        let tasks = try heldRecords(
+            type: .taskItem,
+            fetch: { try context.fetch(FetchDescriptor<TaskItem>()) },
+            label: \.title
+        )
+        let assets = try heldRecords(
+            type: .operationalAsset,
+            fetch: { try context.fetch(FetchDescriptor<OperationalAsset>()) },
+            label: \.name
+        )
         var contactCount = 0
         if store.loadClinicState().hasContactAuthority {
-            contactCount = try context.fetch(FetchDescriptor<DoctorContact>()).filter {
-                $0.isPendingClinicRemoval || $0.clinicReviewReason != nil
-            }.count
+            let descriptor = FetchDescriptor<DoctorContact>(
+                predicate: #Predicate<DoctorContact> { contact in
+                    contact.isPendingClinicRemoval || contact.clinicReviewReason != nil
+                }
+            )
+            contactCount = try context.fetchCount(descriptor)
         }
         return .init(items: patients + tasks + assets, contactCount: contactCount)
     }

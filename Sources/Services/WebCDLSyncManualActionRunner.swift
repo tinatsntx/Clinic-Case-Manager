@@ -36,7 +36,7 @@ protocol WebCDLSyncManualClientMaking {
 }
 
 struct WebCDLSyncManualClientFactory: WebCDLSyncManualClientMaking {
-    var httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient()
+    var httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient.shared
 
     func makeClient(
         baseURLString: String,
@@ -594,8 +594,8 @@ struct WebCDLSyncManualActionRunner {
         _ stableIds: [UUID],
         in context: ModelContext
     ) throws -> [String: CDLCaseLog] {
-        var rows: [String: CDLCaseLog] = [:]
-        for stableId in stableIds {
+        guard !stableIds.isEmpty else { return [:] }
+        if stableIds.count == 1, let stableId = stableIds.first {
             var descriptor = FetchDescriptor<CDLCaseLog>(
                 predicate: #Predicate<CDLCaseLog> { row in
                     row.id == stableId
@@ -603,7 +603,17 @@ struct WebCDLSyncManualActionRunner {
             )
             descriptor.fetchLimit = 1
             if let row = try context.fetch(descriptor).first {
-                rows[stableId.uuidString.lowercased()] = row
+                return [stableId.uuidString.lowercased(): row]
+            }
+            return [:]
+        }
+        let targetIDs = Set(stableIds)
+        var rows: [String: CDLCaseLog] = [:]
+        rows.reserveCapacity(targetIDs.count)
+        for row in try context.fetch(FetchDescriptor<CDLCaseLog>()) where targetIDs.contains(row.id) {
+            rows[row.id.uuidString.lowercased()] = row
+            if rows.count == targetIDs.count {
+                break
             }
         }
         return rows

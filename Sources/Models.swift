@@ -112,12 +112,13 @@ final class Patient: Identifiable {
 
     func deleteFromPhone(in context: ModelContext, backendScope: String, removeLinkedWork: Bool = true) throws {
         let patientID = id
+        let optionalPatientID: UUID? = id
         let cases = try context.fetch(FetchDescriptor<CaseRecord>(predicate: #Predicate { $0.patientID == patientID }))
         if removeLinkedWork {
-            let tasks = try context.fetch(FetchDescriptor<TaskItem>()).filter { $0.patientID == id }
-            let notes = try context.fetch(FetchDescriptor<CaseNote>()).filter { $0.patientID == id }
-            let appointments = try context.fetch(FetchDescriptor<Appointment>()).filter { $0.patientID == id }
-            let labRows = try context.fetch(FetchDescriptor<LabWorkLog>()).filter { $0.patientRecordID == id }
+            let tasks = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.patientID == optionalPatientID }))
+            let notes = try context.fetch(FetchDescriptor<CaseNote>(predicate: #Predicate { $0.patientID == optionalPatientID }))
+            let appointments = try context.fetch(FetchDescriptor<Appointment>(predicate: #Predicate { $0.patientID == optionalPatientID }))
+            let labRows = try context.fetch(FetchDescriptor<LabWorkLog>(predicate: #Predicate { $0.patientRecordID == optionalPatientID }))
             for task in tasks { task.deleteFromPhone(in: context, backendScope: backendScope) }
             for note in notes { context.delete(note) }
             for appointment in appointments { context.delete(appointment) }

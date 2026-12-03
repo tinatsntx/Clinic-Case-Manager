@@ -120,6 +120,16 @@ protocol WebCDLSyncOIDCSessionStoring {
 struct WebCDLSyncOIDCKeychainSessionStore: WebCDLSyncOIDCSessionStoring {
     private static let service = "com.tinatsntx.cliniccasemanageragent"
     private static let account = "web-cdl-sync-oidc-token-session"
+    private static let cacheLock = NSLock()
+    private static var hasCachedSession = false
+    private static var cachedSession: WebCDLSyncOIDCTokenSession?
+
+    static func invalidateCache() {
+        cacheLock.lock()
+        hasCachedSession = false
+        cachedSession = nil
+        cacheLock.unlock()
+    }
 
     private static var baseQuery: [String: Any] {
         [
@@ -130,25 +140,43 @@ struct WebCDLSyncOIDCKeychainSessionStore: WebCDLSyncOIDCSessionStoring {
     }
 
     func loadSession() throws -> WebCDLSyncOIDCTokenSession? {
+        Self.cacheLock.lock()
+        if Self.hasCachedSession {
+            let value = Self.cachedSession
+            Self.cacheLock.unlock()
+            return value
+        }
+        Self.cacheLock.unlock()
+
         var query = Self.baseQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let loaded: WebCDLSyncOIDCTokenSession?
         switch status {
         case errSecSuccess:
-            guard let data = item as? Data else { return nil }
-            do {
-                return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncOIDCTokenSession.self, from: data)
-            } catch {
-                throw WebCDLSyncOIDCDeviceCodeAuthError.tokenStorageFailed
+            if let data = item as? Data {
+                do {
+                    loaded = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncOIDCTokenSession.self, from: data)
+                } catch {
+                    throw WebCDLSyncOIDCDeviceCodeAuthError.tokenStorageFailed
+                }
+            } else {
+                loaded = nil
             }
         case errSecItemNotFound:
-            return nil
+            loaded = nil
         default:
             throw WebCDLSyncOIDCDeviceCodeAuthError.tokenStorageFailed
         }
+
+        Self.cacheLock.lock()
+        Self.cachedSession = loaded
+        Self.hasCachedSession = true
+        Self.cacheLock.unlock()
+        return loaded
     }
 
     func saveSession(_ session: WebCDLSyncOIDCTokenSession) throws {
@@ -166,15 +194,27 @@ struct WebCDLSyncOIDCKeychainSessionStore: WebCDLSyncOIDCSessionStoring {
 
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
+            Self.invalidateCache()
             throw WebCDLSyncOIDCDeviceCodeAuthError.tokenStorageFailed
         }
+
+        Self.cacheLock.lock()
+        Self.cachedSession = session
+        Self.hasCachedSession = true
+        Self.cacheLock.unlock()
     }
 
     func deleteSession() throws {
         let status = SecItemDelete(Self.baseQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
+            Self.invalidateCache()
             throw WebCDLSyncOIDCDeviceCodeAuthError.tokenStorageFailed
         }
+
+        Self.cacheLock.lock()
+        Self.cachedSession = nil
+        Self.hasCachedSession = true
+        Self.cacheLock.unlock()
     }
 }
 
@@ -189,7 +229,7 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
 
     init(
         configuration: WebCDLSyncOIDCConfiguration = .clinicCaseManagerProdRehearsal,
-        httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient(),
+        httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient.shared,
         now: @escaping () -> Date = Date.init,
         sleeper: @escaping Sleeper = { nanoseconds in try await Task.sleep(nanoseconds: nanoseconds) },
         maximumPollAttempts: Int = 90

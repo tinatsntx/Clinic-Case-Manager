@@ -33,7 +33,16 @@ struct ClinicSettingsValues: Codable, Equatable {
     }
 
     private static func asciiKey(_ name: String) -> String {
-        name.lowercased().replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression)
+        let lowered = name.lowercased()
+        var result = String.UnicodeScalarView()
+        result.reserveCapacity(lowered.unicodeScalars.count)
+        for scalar in lowered.unicodeScalars {
+            let value = scalar.value
+            if (value >= 0x61 && value <= 0x7A) || (value >= 0x30 && value <= 0x39) {
+                result.append(scalar)
+            }
+        }
+        return String(result)
     }
 
     struct Response: Decodable {

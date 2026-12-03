@@ -89,18 +89,23 @@ struct DashboardView: View {
         openLabRows.filter { $0.isOverdue() }
     }
 
-    private var operationalDueNowCount: Int {
-        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueNow }.count
-    }
-
-    private var operationalDueSoonCount: Int {
-        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueSoon }.count
-    }
-
-    private var operationalMissingMetadataAssets: [OperationalAsset] {
-        operationalAssets
-            .filter(\.isReminderEligible)
-            .filter { !$0.missingMetadataFields.isEmpty }
+    private var operationalReminderCounts: (dueNow: Int, dueSoon: Int, missingMetadata: Int) {
+        var dueNow = 0
+        var dueSoon = 0
+        var missingMetadata = 0
+        for asset in operationalAssets {
+            for reminder in asset.dueReminders() {
+                switch reminder.state {
+                case .dueNow: dueNow += 1
+                case .dueSoon: dueSoon += 1
+                default: break
+                }
+            }
+            if asset.isReminderEligible && !asset.missingMetadataFields.isEmpty {
+                missingMetadata += 1
+            }
+        }
+        return (dueNow, dueSoon, missingMetadata)
     }
 
     private var metricColumns: [GridItem] {
@@ -110,13 +115,22 @@ struct DashboardView: View {
     var body: some View {
         let cdlSummary = cdlCaseSummary
         let currentOpenTasks = openTasks
-        let currentOverdueTasks = overdueTasks
+        let today = Calendar.current.startOfDay(for: .now)
+        let currentOverdueTasks = currentOpenTasks.filter { task in
+            guard let due = task.dueDate else { return false }
+            return Calendar.current.startOfDay(for: due) < today
+        }
         let currentOpenLabRows = openLabRows
-        let currentOverdueLabRows = overdueLabRows
+        let currentOverdueLabRows = currentOpenLabRows.filter { $0.isOverdue() }
         let currentUpcomingAppointments = upcomingAppointments
-        let dueNowCount = operationalDueNowCount
-        let dueSoonCount = operationalDueSoonCount
-        let missingMetadataCount = operationalMissingMetadataAssets.count
+        let assetCounts = operationalReminderCounts
+        let dueNowCount = assetCounts.dueNow
+        let dueSoonCount = assetCounts.dueSoon
+        let missingMetadataCount = assetCounts.missingMetadata
+        let patientFullNameByID = Dictionary(
+            patients.map { ($0.id, $0.fullName) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         NavigationStack {
             ScrollView {
@@ -191,7 +205,8 @@ struct DashboardView: View {
                         DashboardSection(title: "Upcoming appointments", subtitle: "The next 7 days") {
                             VStack(spacing: 0) {
                                 ForEach(currentUpcomingAppointments) { appt in
-                                    AppointmentRow(appt: appt)
+                                    let apptPatientName = appt.patientID.flatMap { patientFullNameByID[$0] } ?? "Unlinked"
+                                    AppointmentRow(appt: appt, patientName: apptPatientName)
                                         .padding(16)
                                     if appt.id != currentUpcomingAppointments.last?.id {
                                         Divider().padding(.leading, 16)
@@ -225,10 +240,16 @@ struct DashboardView: View {
             }
         }
         .onAppear(perform: refreshSyncIndicators)
+        .onChange(of: selectedTab) { _, tab in
+            if tab == .home { refreshSyncIndicators() }
+        }
         .onChange(of: webSyncSettings.archiveRoleScope) { _, _ in refreshSyncIndicators() }
         .onChange(of: webSyncSettings.completeSnapshotSyncApproved) { _, _ in refreshSyncIndicators() }
-        .onChange(of: [patients.count, tasksAll.count, operationalAssets.count]) { _, _ in refreshSyncIndicators() }
+        .onChange(of: [patients.count, tasksAll.count, operationalAssets.count]) { _, _ in
+            if selectedTab == .home { refreshSyncIndicators() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            guard selectedTab == .home else { return }
             refreshSyncIndicators()
         }
     }
@@ -644,17 +665,11 @@ private extension View {
 
 struct AppointmentRow: View {
     let appt: Appointment
-    @Query private var patients: [Patient]
+    let patientName: String
 
-    init(appt: Appointment) {
+    init(appt: Appointment, patientName: String = "Unlinked") {
         self.appt = appt
-        _patients = Query()
-    }
-
-    private var patientName: String {
-        guard let pid = appt.patientID,
-              let p = patients.first(where: { $0.id == pid }) else { return "Unlinked" }
-        return p.fullName
+        self.patientName = patientName
     }
 
     var body: some View {

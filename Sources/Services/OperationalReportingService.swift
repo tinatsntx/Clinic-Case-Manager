@@ -398,40 +398,41 @@ enum OperationalReportingService {
         interval: DateInterval,
         isHiddenDoctor: (String) -> Bool
     ) -> (visible: [ProviderOperationalRow], hidden: [ProviderOperationalRow]) {
-        let currentCDL = cdlRows.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
-        let currentLab = labRows.filter { !$0.isArchived }.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
-        let allItems = currentCDL + currentLab
+        let now = min(Date(), interval.end)
+        let currentCDL = cdlRows.map { $0.asReportWorkItem(now: now) }
+        let currentLab = labRows.filter { !$0.isArchived }.map { $0.asReportWorkItem(now: now) }
         var displayNameByDoctorKey: [String: String] = [:]
-        for item in allItems {
+        var cdlByDoctorKey: [String: [OperationalWorkItem]] = [:]
+        var labByDoctorKey: [String: [OperationalWorkItem]] = [:]
+
+        for item in currentCDL {
             let doctorKey = normalizedDoctor(item.doctorName)
             guard !doctorKey.isEmpty else { continue }
             if displayNameByDoctorKey[doctorKey] == nil {
                 displayNameByDoctorKey[doctorKey] = item.doctorName
             }
+            cdlByDoctorKey[doctorKey, default: []].append(item)
+        }
+        for item in currentLab {
+            let doctorKey = normalizedDoctor(item.doctorName)
+            guard !doctorKey.isEmpty else { continue }
+            if displayNameByDoctorKey[doctorKey] == nil {
+                displayNameByDoctorKey[doctorKey] = item.doctorName
+            }
+            labByDoctorKey[doctorKey, default: []].append(item)
         }
 
+        let range = interval.start..<interval.end
         let reportRows = displayNameByDoctorKey.compactMap { doctorKey, doctorName -> ProviderOperationalRow? in
-            let cdlCreated = dedupedByCase(currentCDL.filter {
-                normalizedDoctor($0.doctorName) == doctorKey && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
-            })
-            let cdlCompleted = dedupedByCase(currentCDL.filter {
-                normalizedDoctor($0.doctorName) == doctorKey && date($0.completedAt, isIn: interval.start..<interval.end)
-            })
-            let labReceived = currentLab.filter {
-                normalizedDoctor($0.doctorName) == doctorKey && date($0.receivedAt, isIn: interval.start..<interval.end)
-            }
-            let labCompleted = currentLab.filter {
-                normalizedDoctor($0.doctorName) == doctorKey && date($0.completedAt, isIn: interval.start..<interval.end)
-            }
+            let doctorCDL = cdlByDoctorKey[doctorKey] ?? []
+            let doctorLab = labByDoctorKey[doctorKey] ?? []
+            let cdlCreated = dedupedByCase(doctorCDL.filter { date($0.sentToCdlAt, isIn: range) })
+            let cdlCompleted = dedupedByCase(doctorCDL.filter { date($0.completedAt, isIn: range) })
+            let labReceived = doctorLab.filter { date($0.receivedAt, isIn: range) }
+            let labCompleted = doctorLab.filter { date($0.completedAt, isIn: range) }
             let openItems = dedupedByCase(
-                currentCDL.filter {
-                    normalizedDoctor($0.doctorName) == doctorKey && $0.isOpen && $0.createdAt < interval.end
-                }
-                + currentLab.filter {
-                    normalizedDoctor($0.doctorName) == doctorKey
-                        && $0.isOpen
-                        && ($0.receivedAt ?? $0.createdAt) < interval.end
-                }
+                doctorCDL.filter { $0.isOpen && $0.createdAt < interval.end }
+                + doctorLab.filter { $0.isOpen && ($0.receivedAt ?? $0.createdAt) < interval.end }
             )
             guard !cdlCreated.isEmpty || !cdlCompleted.isEmpty || !labReceived.isEmpty ||
                 !labCompleted.isEmpty || !openItems.isEmpty else { return nil }
@@ -483,13 +484,17 @@ enum OperationalReportingService {
             return completedAt >= interval.start && completedAt < interval.end
         }
 
-        let trackedRows = completedRows.filter { ($0.benchDurationMinutes ?? 0) >= 1 }
-        let totalTrackedMinutes = trackedRows.compactMap(\.benchDurationMinutes).reduce(0, +)
-        let baselineMinutesPerUnit = baselineMinutesPerUnitByTaskKey(from: trackedRows)
+        let trackedEntries: [(row: LabWorkLog, minutes: Double)] = completedRows.compactMap { row in
+            guard let minutes = row.benchDurationMinutes, minutes >= 1 else { return nil }
+            return (row, minutes)
+        }
+        let totalTrackedMinutes = trackedEntries.reduce(0) { $0 + $1.minutes }
+        let baselineMinutesPerUnit = baselineMinutesPerUnitByTaskKey(from: trackedEntries)
         let fallbackMinutesPerUnit = median(Array(baselineMinutesPerUnit.values)) ?? 1
-        let contributions = trackedRows.flatMap {
+        let contributions = trackedEntries.flatMap { entry in
             timingContributions(
-                for: $0,
+                for: entry.row,
+                trackedMinutes: entry.minutes,
                 baselineMinutesPerUnit: baselineMinutesPerUnit,
                 fallbackMinutesPerUnit: fallbackMinutesPerUnit
             )
@@ -522,13 +527,13 @@ enum OperationalReportingService {
             return lhs.taskLabel < rhs.taskLabel
         }
 
-        let averageMinutesPerCase = trackedRows.isEmpty ? nil : totalTrackedMinutes / Double(trackedRows.count)
+        let averageMinutesPerCase = trackedEntries.isEmpty ? nil : totalTrackedMinutes / Double(trackedEntries.count)
         let averageMinutesPerUnit = totalWorkUnits == 0 ? nil : totalTrackedMinutes / Double(totalWorkUnits)
 
         return LabTimingAnalytics(
             totalCompletedCases: completedRows.count,
-            trackedCases: trackedRows.count,
-            untrackedCompletedCases: max(0, completedRows.count - trackedRows.count),
+            trackedCases: trackedEntries.count,
+            untrackedCompletedCases: max(0, completedRows.count - trackedEntries.count),
             totalWorkUnits: totalWorkUnits,
             averageMinutesPerCase: averageMinutesPerCase,
             averageMinutesPerUnit: averageMinutesPerUnit,
@@ -536,27 +541,31 @@ enum OperationalReportingService {
         )
     }
 
-    private static func baselineMinutesPerUnitByTaskKey(from trackedRows: [LabWorkLog]) -> [String: Double] {
-        let singleTaskRows = trackedRows.filter { $0.taskKeysForTimingAnalytics.count == 1 }
-        let groupedRows = Dictionary(grouping: singleTaskRows) { row in
-            row.taskKeysForTimingAnalytics.first ?? LabWorkTaskType.other.rawValue
+    private static func baselineMinutesPerUnitByTaskKey(from trackedEntries: [(row: LabWorkLog, minutes: Double)]) -> [String: Double] {
+        var totalsByTaskKey: [String: (minutes: Double, units: Int)] = [:]
+        for entry in trackedEntries {
+            let taskKeys = entry.row.taskKeysForTimingAnalytics
+            guard taskKeys.count == 1 else { continue }
+            let key = taskKeys.first ?? LabWorkTaskType.other.rawValue
+            var current = totalsByTaskKey[key] ?? (0, 0)
+            current.minutes += entry.minutes
+            current.units += entry.row.resolvedWorkUnitCount
+            totalsByTaskKey[key] = current
         }
 
-        return groupedRows.reduce(into: [:]) { result, entry in
-            let rows = entry.value
-            let totalMinutes = rows.compactMap(\.benchDurationMinutes).reduce(0, +)
-            let totalUnits = rows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
-            guard totalMinutes > 0, totalUnits > 0 else { return }
-            result[entry.key] = totalMinutes / Double(totalUnits)
+        return totalsByTaskKey.reduce(into: [:]) { result, entry in
+            guard entry.value.minutes > 0, entry.value.units > 0 else { return }
+            result[entry.key] = entry.value.minutes / Double(entry.value.units)
         }
     }
 
     private static func timingContributions(
         for row: LabWorkLog,
+        trackedMinutes: Double,
         baselineMinutesPerUnit: [String: Double],
         fallbackMinutesPerUnit: Double
     ) -> [LabTimingContribution] {
-        guard let trackedMinutes = row.benchDurationMinutes, trackedMinutes >= 1 else { return [] }
+        guard trackedMinutes >= 1 else { return [] }
 
         let taskKeys = row.taskKeysForTimingAnalytics
         let recordedStepTimings = row.taskStepTimings.filter {

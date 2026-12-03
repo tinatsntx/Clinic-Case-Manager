@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 /// Re-encodes stored case photos for the doctor-report PDF.
@@ -13,6 +14,82 @@ enum CasePhotoReportImageEncoder {
     /// otherwise the smallest attempt. Returns nil only for unreadable data.
     /// Safe to call off the main thread.
     static func jpegData(fromStored data: Data, maxBytes: Int) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return fallbackJpegData(fromStored: data, maxBytes: maxBytes)
+        }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let rawWidth = (properties?[kCGImagePropertyPixelWidth] as? CGFloat) ?? 0
+        let rawHeight = (properties?[kCGImagePropertyPixelHeight] as? CGFloat) ?? 0
+        guard rawWidth > 0, rawHeight > 0 else {
+            return fallbackJpegData(fromStored: data, maxBytes: maxBytes)
+        }
+
+        let sourceLongestPixels = max(rawWidth, rawHeight)
+        let firstDimension = min(sourceLongestPixels, maxPixelDimension)
+        let dimensions = [firstDimension] + pixelDimensionSteps.filter { $0 < firstDimension }
+
+        var smallest: Data?
+        for dimension in dimensions {
+            let encodedResult: (hit: Data?, smallest: Data?) = autoreleasepool {
+                guard let upright = downsampledUprightImage(from: source, maxPixelDimension: dimension) else {
+                    return (nil, nil)
+                }
+                var localSmallest: Data?
+                // Check highest quality first; if it fits, return immediately.
+                if let firstQuality = compressionQualities.first,
+                   let firstData = upright.jpegData(compressionQuality: firstQuality) {
+                    if firstData.count <= maxBytes {
+                        return (firstData, firstData)
+                    }
+                    localSmallest = firstData
+                }
+                // If even the lowest quality at this dimension exceeds maxBytes, skip intermediate qualities.
+                if let lowestQuality = compressionQualities.last, compressionQualities.count > 1,
+                   let lowestData = upright.jpegData(compressionQuality: lowestQuality) {
+                    if lowestData.count < (localSmallest?.count ?? Int.max) {
+                        localSmallest = lowestData
+                    }
+                    if lowestData.count > maxBytes {
+                        return (nil, localSmallest)
+                    }
+                    // Otherwise try the middle qualities from high to low.
+                    for quality in compressionQualities.dropFirst().dropLast() {
+                        guard let candidate = upright.jpegData(compressionQuality: quality) else { continue }
+                        if candidate.count <= maxBytes {
+                            return (candidate, candidate)
+                        }
+                        if candidate.count < (localSmallest?.count ?? Int.max) {
+                            localSmallest = candidate
+                        }
+                    }
+                    return (lowestData, lowestData)
+                }
+                return (nil, localSmallest)
+            }
+            if let hit = encodedResult.hit {
+                return hit
+            }
+            if let candidate = encodedResult.smallest, candidate.count < (smallest?.count ?? Int.max) {
+                smallest = candidate
+            }
+        }
+        return smallest
+    }
+
+    private static func downsampledUprightImage(from source: CGImageSource, maxPixelDimension: CGFloat) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: false,
+            kCGImageSourceThumbnailMaxPixelSize: Int(ceil(maxPixelDimension))
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
+    }
+
+    private static func fallbackJpegData(fromStored data: Data, maxBytes: Int) -> Data? {
         guard let image = UIImage(data: data),
               image.size.width > 0,
               image.size.height > 0 else { return nil }
@@ -161,20 +238,33 @@ enum CasePhotoReportPDFService {
         )
     }
 
-    /// Runs `build` on a background queue so resizing and drawing never block
-    /// the busy button's first paint.
+    /// Runs `build` on a background queue so reading, resizing, and drawing
+    /// never block the busy button's first paint.
     static func buildInBackground(
         items: [CasePhotoReportItem],
-        storedData: [String: Data],
+        storedData: [String: Data]? = nil,
         reportDate: Date,
         leaveOutUnreadable: Bool
     ) async -> CasePhotoReportBuildOutcome {
         await withCheckedContinuation { (continuation: CheckedContinuation<CasePhotoReportBuildOutcome, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
+                let resolvedData: [String: Data]
+                if let storedData {
+                    resolvedData = storedData
+                } else {
+                    var loaded: [String: Data] = [:]
+                    loaded.reserveCapacity(items.count)
+                    for item in items {
+                        if let bytes = ImageStorageService.shared.readData(filename: item.filename) {
+                            loaded[item.filename] = bytes
+                        }
+                    }
+                    resolvedData = loaded
+                }
                 continuation.resume(
                     returning: CasePhotoReportPDFService.build(
                         items: items,
-                        storedData: storedData,
+                        storedData: resolvedData,
                         reportDate: reportDate,
                         leaveOutUnreadable: leaveOutUnreadable
                     )

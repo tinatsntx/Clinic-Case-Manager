@@ -91,10 +91,12 @@ enum AppBackupService {
     ) throws -> URL {
         guard passphrase.count >= 12 else { throw AppBackupError.passphraseTooShort }
         let encryption = try BackupEncryption.forExport(passphrase: passphrase, workFactor: workFactor)
-        let cdlImageFilenames = try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
+        let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let labWorkLogs = try context.fetch(FetchDescriptor<LabWorkLog>())
+        let cdlImageFilenames = cdlCases.flatMap { row in
             (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
         }
-        let labImageFilenames = try context.fetch(FetchDescriptor<LabWorkLog>()).compactMap(\.cardPhotoRelativePath)
+        let labImageFilenames = labWorkLogs.compactMap(\.cardPhotoRelativePath)
         let imageFilenames = Set(
             cdlImageFilenames + labImageFilenames
         )
@@ -109,12 +111,14 @@ enum AppBackupService {
 
         let sortedImageFilenames = imageFilenames.sorted()
         for (index, filename) in sortedImageFilenames.enumerated() {
-            guard let data = ImageStorageService.shared.readData(filename: filename), !data.isEmpty else {
-                throw AppBackupError.exportImageUnavailable
+            try autoreleasepool {
+                guard let data = ImageStorageService.shared.readData(filename: filename), !data.isEmpty else {
+                    throw AppBackupError.exportImageUnavailable
+                }
+                let entry = BackupEncryption.attachmentEntry(index)
+                let sealed = try encryption.seal(data, entry: entry, path: imagePath(filename))
+                try sealed.write(to: packageURL.appendingPathComponent(entry), options: .atomic)
             }
-            let entry = BackupEncryption.attachmentEntry(index)
-            let sealed = try encryption.seal(data, entry: entry, path: imagePath(filename))
-            try sealed.write(to: packageURL.appendingPathComponent(entry), options: .atomic)
         }
 
         let caseEvents = try? CDLCaseAuditService.backupEvents(in: auditDirectory)
@@ -122,9 +126,11 @@ enum AppBackupService {
         let payload = try makePayload(
             in: context,
             imageFilenames: sortedImageFilenames,
-            history: BackupHistory(caseEvents: caseEvents ?? [], labEvents: labEvents ?? [])
+            history: BackupHistory(caseEvents: caseEvents ?? [], labEvents: labEvents ?? []),
+            prefetchedCDLCases: cdlCases,
+            prefetchedLabWorkLogs: labWorkLogs
         )
-        let data = try encodedPayloadData(for: payload, includesAuditHistory: true)
+        let data = try encodedPayloadData(for: payload, includesAuditHistory: true, compact: true)
         let entry = BackupEncryption.metadataEntry
         let sealed = try encryption.seal(data, entry: entry, path: metadataFilename)
         try sealed.write(to: packageURL.appendingPathComponent(entry), options: .atomic)
@@ -242,13 +248,17 @@ enum AppBackupService {
         return candidateURL
     }
 
-    private static func encodedPayloadData<T: Encodable>(for payload: T, includesAuditHistory: Bool = false) throws -> Data {
+    private static func encodedPayloadData<T: Encodable>(
+        for payload: T,
+        includesAuditHistory: Bool = false,
+        compact: Bool = false
+    ) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if includesAuditHistory {
             encoder.userInfo[BackupAuditTimestamp.formatterKey] = BackupAuditTimestamp.makeFormatter()
         }
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = compact ? [.sortedKeys] : [.prettyPrinted, .sortedKeys]
         return try encoder.encode(payload)
     }
 
@@ -262,15 +272,17 @@ enum AppBackupService {
     private static func makePayload(
         in context: ModelContext,
         imageFilenames: [String],
-        history: BackupHistory
+        history: BackupHistory,
+        prefetchedCDLCases: [CDLCaseLog]? = nil,
+        prefetchedLabWorkLogs: [LabWorkLog]? = nil
     ) throws -> BackupPayload {
         let patients = try context.fetch(FetchDescriptor<Patient>())
         let caseRecords = try context.fetch(FetchDescriptor<CaseRecord>())
         let tasks = try context.fetch(FetchDescriptor<TaskItem>())
         let notes = try context.fetch(FetchDescriptor<CaseNote>())
         let appointments = try context.fetch(FetchDescriptor<Appointment>())
-        let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
-        let labWorkLogs = try context.fetch(FetchDescriptor<LabWorkLog>())
+        let cdlCases = try prefetchedCDLCases ?? context.fetch(FetchDescriptor<CDLCaseLog>())
+        let labWorkLogs = try prefetchedLabWorkLogs ?? context.fetch(FetchDescriptor<LabWorkLog>())
         let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
         let operationalAssets = try context.fetch(FetchDescriptor<OperationalAsset>())
@@ -412,7 +424,9 @@ enum AppBackupService {
         // authenticate again during staging to keep memory bounded and reject
         // changes from a Files provider between verification and staging.
         for filename in attachments.keys {
-            _ = try openAttachment(filename)
+            try autoreleasepool {
+                _ = try openAttachment(filename)
+            }
         }
 
         return try applyPackage(

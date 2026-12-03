@@ -95,6 +95,8 @@ final class ImageStorageService {
     }()
     private let decodedImageCacheLock = NSLock()
     private var decodedImageCacheGeneration = 0
+    private var externalDirectoriesCache: (basePath: String, resolved: [URL], cachedAt: Date)?
+    private static let externalDirectoriesCacheTTL: TimeInterval = 5
 
     init(
         defaults: UserDefaults = .standard,
@@ -120,6 +122,7 @@ final class ImageStorageService {
     private func invalidateDecodedImages(filename: String? = nil) {
         decodedImageCacheLock.lock()
         decodedImageCacheGeneration += 1
+        externalDirectoriesCache = nil
         if let filename {
             if let key = Self.sanitizedFilename(filename) {
                 decodedImageCache.removeObject(forKey: key as NSString)
@@ -269,17 +272,34 @@ final class ImageStorageService {
     }
 
     private func resolvedExternalStorageDirectories(from baseFolder: URL) -> [URL] {
+        let basePath = baseFolder.standardizedFileURL.path
+        let now = Date()
+        decodedImageCacheLock.lock()
+        if let cached = externalDirectoriesCache,
+           cached.basePath == basePath,
+           now.timeIntervalSince(cached.cachedAt) < Self.externalDirectoriesCacheTTL {
+            decodedImageCacheLock.unlock()
+            return cached.resolved
+        }
+        decodedImageCacheLock.unlock()
+
         let legacyFolder = baseFolder.appendingPathComponent(Self.legacyExternalFolderName, isDirectory: true)
         let baseHasManagedFiles = directoryContainsManagedFiles(at: baseFolder)
         let legacyHasManagedFiles = directoryContainsManagedFiles(at: legacyFolder)
 
         // Older builds stored cloud photos in a managed child folder under the selected location.
         // Keep writing there when it already contains images, but always keep both locations readable.
+        let resolved: [URL]
         if legacyHasManagedFiles && !baseHasManagedFiles {
-            return [legacyFolder, baseFolder]
+            resolved = [legacyFolder, baseFolder]
+        } else {
+            resolved = [baseFolder, legacyFolder]
         }
 
-        return [baseFolder, legacyFolder]
+        decodedImageCacheLock.lock()
+        externalDirectoriesCache = (basePath, resolved, now)
+        decodedImageCacheLock.unlock()
+        return resolved
     }
 
     private func directoryContainsManagedFiles(at directory: URL) -> Bool {

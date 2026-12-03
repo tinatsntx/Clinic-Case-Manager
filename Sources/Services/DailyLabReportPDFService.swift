@@ -326,18 +326,36 @@ enum DailyLabReportPDFService {
         return dayLabel(value)
     }
 
-    private static func dayLabel(_ value: Date) -> String {
+    private static let formatterLock = NSLock()
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: value)
-    }
-
-    private static func timeLabel(_ value: Date) -> String {
+        return formatter
+    }()
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "h:mm a"
-        return formatter.string(from: value)
+        return formatter
+    }()
+    private static let filenameTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
+
+    private static func dayLabel(_ value: Date) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return dayFormatter.string(from: value)
+    }
+
+    private static func timeLabel(_ value: Date) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return timeFormatter.string(from: value)
     }
 
     private static func generatedLabel() -> String {
@@ -345,10 +363,9 @@ enum DailyLabReportPDFService {
     }
 
     private static func timestampForFilename(_ value: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter.string(from: value)
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return filenameTimestampFormatter.string(from: value)
     }
 
     private static func sortDate(_ value: Date?, fallback: Date) -> Date {

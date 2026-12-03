@@ -683,19 +683,31 @@ enum ExecutiveReportPDFService {
         return date >= interval.start && date < interval.end
     }
 
-    private static func reportDateString(_ date: Date) -> String {
+    private static let formatterLock = NSLock()
+    private static let mediumDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
-        return formatter.string(from: date)
-    }
-
-    static func reportCompactDateString(_ date: Date) -> String {
+        return formatter
+    }()
+    private static let compactDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "M/d/yy"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func reportDateString(_ date: Date) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return mediumDateFormatter.string(from: date)
+    }
+
+    static func reportCompactDateString(_ date: Date) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return compactDateFormatter.string(from: date)
     }
 
     private static func reportDisplayValue(_ value: String?, fallback: String) -> String {

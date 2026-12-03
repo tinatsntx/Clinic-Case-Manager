@@ -88,6 +88,9 @@ struct CDLCaseSnapshot {
 
 enum CDLCaseAuditService {
     private static let queue = DispatchQueue(label: "CDLCaseAuditService.queue")
+    private static let encoder = JSONEncoder()
+    private static var cachedFileStamp: (path: String, modifiedAt: Date?, fileSize: Int?)?
+    private static var cachedEvents: [CDLCaseAuditEvent] = []
     private static let actorKey = "ClinicCaseManagerActorName"
 
     static var actorName: String {
@@ -238,15 +241,37 @@ enum CDLCaseAuditService {
         directory.appendingPathComponent("cdl_case_audit_log.json")
     }
 
+    private static func fileStamp(at url: URL) -> (path: String, modifiedAt: Date?, fileSize: Int?) {
+        let standardized = url.standardizedFileURL.path
+        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        return (standardized, values?.contentModificationDate, values?.fileSize)
+    }
+
     private static func readEvents(in directory: URL, quarantineUnreadable: Bool = false) throws -> [CDLCaseAuditEvent] {
-        try AuditHistoryFile.read(
-            CDLCaseAuditEvent.self, at: eventsURL(in: directory), quarantineUnreadable: quarantineUnreadable
+        let url = eventsURL(in: directory)
+        let stamp = fileStamp(at: url)
+        if let cachedStamp = cachedFileStamp,
+           cachedStamp.path == stamp.path,
+           cachedStamp.modifiedAt == stamp.modifiedAt,
+           cachedStamp.fileSize == stamp.fileSize,
+           stamp.modifiedAt != nil || stamp.fileSize != nil {
+            return cachedEvents
+        }
+        let events = try AuditHistoryFile.read(
+            CDLCaseAuditEvent.self, at: url, quarantineUnreadable: quarantineUnreadable
         )
+        let afterStamp = fileStamp(at: url)
+        cachedFileStamp = afterStamp
+        cachedEvents = events
+        return events
     }
 
     private static func writeEvents(_ events: [CDLCaseAuditEvent], in directory: URL) throws {
-        let data = try JSONEncoder().encode(events)
-        try data.write(to: eventsURL(in: directory), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let url = eventsURL(in: directory)
+        let data = try encoder.encode(events)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        cachedFileStamp = fileStamp(at: url)
+        cachedEvents = events
     }
 
     private static func loadEvents() -> [CDLCaseAuditEvent] {

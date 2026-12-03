@@ -260,7 +260,7 @@ final class WebCDLSyncClientTests: XCTestCase {
     }
 
     func testURLSessionClientRejectsRedirects() throws {
-        let client = URLSessionWebCDLSyncHTTPClient()
+        let delegate = URLSessionWebCDLSyncHTTPClient.RedirectBlockerDelegate()
         let session = URLSession(configuration: .ephemeral)
         let task = session.dataTask(with: URL(string: "https://api.cliniccasemanager.app/v1/sync/cdl-cases/pull")!)
         let response = HTTPURLResponse(
@@ -272,7 +272,7 @@ final class WebCDLSyncClientTests: XCTestCase {
         let request = URLRequest(url: URL(string: "https://api.cliniccasemanager.app/next")!)
         let expectation = expectation(description: "redirect completion")
 
-        client.urlSession(
+        delegate.urlSession(
             session,
             task: task,
             willPerformHTTPRedirection: response,

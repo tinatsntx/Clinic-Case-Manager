@@ -183,7 +183,7 @@ struct WebCDLPendingReviewResolutionAcknowledgeRequest: Encodable, Equatable {
 final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient {
     static let shared = URLSessionWebCDLSyncHTTPClient()
 
-    private final class RedirectBlockerDelegate: NSObject, URLSessionTaskDelegate {
+    final class RedirectBlockerDelegate: NSObject, URLSessionTaskDelegate {
         func urlSession(
             _ session: URLSession,
             task: URLSessionTask,

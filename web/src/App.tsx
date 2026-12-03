@@ -550,8 +550,10 @@ function ClinicAppContent({
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<WebBuildMetadata | null>(null);
   const currentOverdue = useMemo(
-    () => resolveCurrentOverdueCases(cases, iphoneDashboardSnapshot, turnaroundSettings),
-    [cases, iphoneDashboardSnapshot, turnaroundSettings]
+    () => resolveCurrentOverdueCases(
+      cases, iphoneDashboardSnapshot, turnaroundSettings, lastRefreshedAt ? new Date(lastRefreshedAt) : new Date()
+    ),
+    [cases, iphoneDashboardSnapshot, turnaroundSettings, lastRefreshedAt]
   );
 
   // Long-lived tabs and installed PWAs keep running stale bundles forever.

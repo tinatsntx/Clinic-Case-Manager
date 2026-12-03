@@ -4066,6 +4066,28 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
   });
 
+  it("updates the web overdue estimate when unchanged polling crosses the clinic day", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-04T04:59:50.000Z"));
+    const caseAtCdl: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: { ...cases[0].record, sentToCdlAt: "2026-05-18T15:30:00.000Z" }
+    };
+    const listCases = vi.fn().mockImplementation(async () => [structuredClone(caseAtCdl)]);
+    const api = makeApi({ listCases, getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await flushReact();
+
+    const overdue = within(screen.getByRole("button", { name: "Open overdue queue" }));
+    expect(overdue.getByText("0")).toBeInTheDocument();
+    const initialPollCount = listCases.mock.calls.length;
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(webConfig.cdlLiveRefreshIntervalMs); });
+
+    expect(listCases.mock.calls.length).toBeGreaterThan(initialPollCount);
+    expect(overdue.getByText("1")).toBeInTheDocument();
+  });
+
   it("renders iPhone dashboard snapshot counts when available", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)

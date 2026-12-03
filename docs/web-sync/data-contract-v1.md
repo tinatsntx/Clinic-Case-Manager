@@ -18,6 +18,12 @@ On enabled phone writes, the API can require `X-CCM-Client-Build` as a single po
 
 Each refusal returns a JSON object with the stable string in `error` before store access. On active routes the build floor is checked before the freeze. Upload containment runs before a session is read or claimed. The session service also checks the code-verified session owner's actor ID before it can submit a dry run or claim the session. Reads, pulls and web desk writes are outside these iPhone-specific controls. The resolution command list continues to return the single top-level key `resolutionRequests`. See the [support runbook](support-diagnosis-runbook.md#iphone-write-containment) for settings and installed-client behavior.
 
+## HTTP response transport
+
+Eligible successful JSON and text responses may use Brotli or gzip when requested with `Accept-Encoding`. Clients decode using `Content-Encoding` and receive the same response schema. Negotiable responses include `Vary: Accept-Encoding` even when the response uses identity encoding. Responses with a strong `ETag`, partial responses, and responses marked `no-transform` retain their original encoding. This compression negotiation does not apply to CaseProof routes.
+
+`HEAD`, 204 and 304 responses have no body. See the [clinic settings contract](clinic-settings-sync-contract.md#reads-and-writes) for single-section conditional reads.
+
 ## Goals
 
 - Preserve the iPhone app as local-first and offline-capable.

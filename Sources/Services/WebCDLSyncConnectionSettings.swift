@@ -32,16 +32,6 @@ protocol WebCDLSyncSecureTokenStoring {
 struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
     private static let service = "com.tinatsntx.cliniccasemanageragent"
     private static let account = "web-cdl-sync-bearer-token"
-    private static let cacheLock = NSLock()
-    private static var hasCachedToken = false
-    private static var cachedToken = ""
-
-    static func invalidateCache() {
-        cacheLock.lock()
-        hasCachedToken = false
-        cachedToken = ""
-        cacheLock.unlock()
-    }
 
     private static var baseQuery: [String: Any] {
         [
@@ -52,39 +42,21 @@ struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
     }
 
     func loadToken() throws -> String {
-        Self.cacheLock.lock()
-        if Self.hasCachedToken {
-            let value = Self.cachedToken
-            Self.cacheLock.unlock()
-            return value
-        }
-        Self.cacheLock.unlock()
-
         var query = Self.baseQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        let loaded: String
         switch status {
         case errSecSuccess:
-            if let data = item as? Data {
-                loaded = String(data: data, encoding: .utf8) ?? ""
-            } else {
-                loaded = ""
-            }
+            guard let data = item as? Data else { return "" }
+            return String(data: data, encoding: .utf8) ?? ""
         case errSecItemNotFound:
-            loaded = ""
+            return ""
         default:
             throw WebCDLSyncConnectionError.tokenStorageFailed
         }
-
-        Self.cacheLock.lock()
-        Self.cachedToken = loaded
-        Self.hasCachedToken = true
-        Self.cacheLock.unlock()
-        return loaded
     }
 
     func saveToken(_ token: String) throws {
@@ -98,27 +70,15 @@ struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
 
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
-            Self.invalidateCache()
             throw WebCDLSyncConnectionError.tokenStorageFailed
         }
-
-        Self.cacheLock.lock()
-        Self.cachedToken = normalized
-        Self.hasCachedToken = true
-        Self.cacheLock.unlock()
     }
 
     func deleteToken() throws {
         let status = SecItemDelete(Self.baseQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            Self.invalidateCache()
             throw WebCDLSyncConnectionError.tokenStorageFailed
         }
-
-        Self.cacheLock.lock()
-        Self.cachedToken = ""
-        Self.hasCachedToken = true
-        Self.cacheLock.unlock()
     }
 }
 
@@ -201,17 +161,8 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let name: String
     }
 
-    private struct CredentialScopeHashCacheKey: Equatable {
-        let backendURL: String
-        let accountIdentifier: String
-        let isOIDC: Bool
-        let tokenValue: String
-    }
-
     private var cachedEditingIdentityBytes: Data?
     private var cachedEditingIdentityDecoded: SavedEditingIdentity?
-    private var cachedCredentialScopeKey: CredentialScopeHashCacheKey?
-    private var cachedCredentialScopeHash: Data?
 
     private let defaults: UserDefaults
     private let tokenStore: WebCDLSyncSecureTokenStoring
@@ -382,39 +333,20 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         guard scope.backendURL == savedBackend,
               scope.accountIdentifier == defaults.string(forKey: Self.accountIdentifierDefaultsKey) else { return nil }
 
-        let cacheKey: CredentialScopeHashCacheKey
         let credential: [String]
         if let session = try? oidcSessionStore.loadSession(), session.accessToken == bearerToken {
             guard let refreshToken = session.refreshToken,
                   !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             // Validated against the verified OIDC actor when the identity is cached.
             // Access and refresh tokens can rotate without changing this account.
-            cacheKey = CredentialScopeHashCacheKey(
-                backendURL: scope.backendURL,
-                accountIdentifier: scope.accountIdentifier,
-                isOIDC: true,
-                tokenValue: ""
-            )
             credential = ["oidc"]
         } else {
             guard (try? tokenStore.loadToken()) == bearerToken else { return nil }
-            cacheKey = CredentialScopeHashCacheKey(
-                backendURL: scope.backendURL,
-                accountIdentifier: scope.accountIdentifier,
-                isOIDC: false,
-                tokenValue: bearerToken
-            )
             credential = ["token", bearerToken]
         }
 
-        if cachedCredentialScopeKey == cacheKey, let cachedHash = cachedCredentialScopeHash {
-            return cachedHash
-        }
         guard let encoded = try? JSONEncoder().encode([scope.backendURL, scope.accountIdentifier] + credential) else { return nil }
-        let hash = Data(SHA256.hash(data: encoded))
-        cachedCredentialScopeKey = cacheKey
-        cachedCredentialScopeHash = hash
-        return hash
+        return Data(SHA256.hash(data: encoded))
     }
 
     var caseAndLabEditor: CaseLabAuditActor? {
